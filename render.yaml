@@ -22,6 +22,8 @@ services:
         value: trifid_media
       - key: MOCK_APOLLO
         value: "true"
+      - key: API_KEY               # production refuses the dev key committed in config.py
+        generateValue: true
       # ── set these in the Render dashboard (never commit real values) ──
       - key: DATABASE_URL          # postgresql+asyncpg://…pooler.supabase.com:5432/postgres
         sync: false

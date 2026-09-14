@@ -1,4 +1,8 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Secrets whose defaults (below) and .env.example placeholders are public in this repo.
+_SECRETS = ("API_KEY", "JWT_SECRET_KEY", "ENCRYPTION_MASTER_KEY")
 
 
 class Settings(BaseSettings):
@@ -56,6 +60,25 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "whipstitch-jwt-secret-key-development-2026-very-secure"
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    @model_validator(mode="after")
+    def _refuse_public_secrets_in_production(self):
+        """A forgotten secret must stop the boot, not silently fall back to a value on GitHub:
+        the default JWT key lets anyone forge a session, the default API key opens the default
+        tenant. deploy.sh then rolls back instead of shipping an open API."""
+        if self.ENVIRONMENT != "production":
+            return self
+        public = [
+            name for name in _SECRETS
+            if getattr(self, name) == type(self).model_fields[name].default
+            or getattr(self, name).startswith("change-me")
+        ]
+        if public:
+            raise ValueError(
+                f"ENVIRONMENT=production but {', '.join(public)} still use the values committed "
+                "to the repo; set real secrets"
+            )
+        return self
 
 
 settings = Settings()
