@@ -3,6 +3,13 @@
 Frontend on **Cloudflare Pages**, backend on one **Oracle Cloud Always Free ARM VM**, app data
 on **Supabase** (Postgres) and optionally **Upstash** (Redis). All free tiers.
 
+> **New to hosting?** Read [`HOSTING_EXPLAINED.md`](HOSTING_EXPLAINED.md) first. It covers what
+> each piece is (Docker, Caddy, Cloudflare, Temporal) and how a request flows, with diagrams.
+>
+> **Status (Sept 14, 2026):** everything below is built and tested locally but **not provisioned
+> yet**. The live site is still the Render deployment ([last section](#alternative-render-single-service-no-temporal)).
+> Keep it running until this setup is serving traffic.
+
 ```
  browser ──HTTPS──► Cloudflare Pages          whipstitch.pages.dev   (static React build)
     │
@@ -104,6 +111,10 @@ python3 -c "import secrets; print(secrets.token_urlsafe(24))"                   
 
 `TEMPORAL_HOST` and `PORT` are set by the compose file; don't set them.
 
+With `ENVIRONMENT=production` the API **refuses to start** if `API_KEY`, `JWT_SECRET_KEY` or
+`ENCRYPTION_MASTER_KEY` is still the value committed to the repo, or a `change-me` placeholder.
+The error names the variable, and on a deploy the job rolls back instead of shipping an open API.
+
 ### 5. First boot
 
 ```bash
@@ -126,8 +137,9 @@ Workers & Pages → Create → Pages → connect the repo:
 | Environment variable | `VITE_API_BASE_URL=https://api.example.com` (no trailing slash) |
 
 `VITE_API_BASE_URL` is baked in at build time, so changing it means redeploying Pages.
-Deep links like `/deals/123` work because Pages serves `index.html` for unknown paths when the
-build has no `404.html`. `frontend/public/_headers` sets long caching on hashed assets and
+A refresh on any path returns `index.html` instead of a 404, because Pages does SPA fallback
+when the build has no `404.html`. The app has no URL routing yet, so that lands on the default
+view. Once a router is added, deep links work with no change here. `frontend/public/_headers` sets long caching on hashed assets and
 no-cache on `index.html`. Then make sure `CORS_ORIGINS` on the VM matches the Pages URL.
 
 ### 7. GitHub deploy job
@@ -217,7 +229,8 @@ ssh -L 8080:127.0.0.1:8080 ubuntu@<VM IP>     # then open http://localhost:8080
 - **Supabase free** pauses projects that go inactive for a while. Real traffic prevents it;
   otherwise resume the project from the dashboard.
 - **Gemini / Groq / Serper** free quotas: Serper allows 2,500 searches a month. Responses carry
-  `model_used`; `template` means no generator key worked.
+  `model_used`: `mock-deterministic-v1` (deal scoring) or `template` (battlecards) means no real
+  model answered.
 
 ## Alternative: Render (single service, no Temporal)
 
@@ -226,3 +239,20 @@ origin). Workflows then run inline instead of on Temporal. A free Render service
 15 minutes idle, so point an uptime pinger at `/ping` **every 5 minutes**: cron jitter on a
 10–15 minute schedule lets it fall asleep, and the pinger then sees Render's wake-up page
 instead of the API. The 750 free instance-hours a month are shared across the workspace.
+
+**Before Render redeploys this code:** make sure `JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` are
+set in the Render dashboard, or the new production secrets check stops the service from booting.
+`render.yaml` now generates `API_KEY` itself.
+
+### Retiring Render
+
+Once the Oracle API answers on HTTPS and the Pages site works end to end:
+
+1. Turn off the cron-job.org pinger. The VM doesn't sleep.
+2. Render dashboard → the `whipstitch` service → Settings → **Delete Web Service**.
+3. Optional: delete `render.yaml`, `railway.json` and the monolith `Dockerfile` from the repo, if
+   you don't want the single-container option anymore. The Oracle path only uses
+   `Dockerfile.backend`.
+
+Keep the `ENCRYPTION_MASTER_KEY` value when moving. Users' saved BYOK keys in Supabase can only be
+decrypted with the same key.

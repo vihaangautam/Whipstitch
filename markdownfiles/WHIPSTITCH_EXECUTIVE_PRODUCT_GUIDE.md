@@ -2,16 +2,16 @@
 
 > **Document Classification:** Single Source of Truth (SSOT) — Master Product & Architecture Manual  
 > **Release Version:** Pre-Revenue Working Demo (Real Multi-Tenant Isolation, Free-Tier Infra)  
-> **Last Updated:** September 13, 2026 — reflects the codebase through commit `c1079b3`  
+> **Last Updated:** September 14, 2026 — reflects the codebase through the Sept 14 deployment work (commit `d196541`)  
 > **Target Audience:** The founder (as a live design doc), and anyone evaluating this as a portfolio/technical artifact  
-> **Core Stack:** FastAPI (Python 3.12) · Temporal.io (optional, falls back to in-process execution) · PostgreSQL 16 (Supabase) / SQLite local fallback · Redis (Upstash, optional) · React 18 · Vite 6 · Tailwind CSS  
+> **Core Stack:** FastAPI (Python 3.12) · Temporal.io (optional, falls back to in-process execution) · PostgreSQL 16 (Supabase) / SQLite local fallback · Redis (Upstash, optional) · React 18 · Vite 6 · Tailwind CSS · Hosting: Cloudflare Pages (frontend) + Docker Compose/Caddy on an Oracle Cloud ARM VM (backend), Render monolith still live  
 > **What this document is not:** a claim of production traffic, paying customers, or compliance certification. Section 0 states plainly what is real, what is mocked, and what is missing before anything else.
 
 ---
 
 ## 0. Honest Status Snapshot — Read This First
 
-This section exists because the rest of the document was originally written as aspirational product marketing, with invented metrics (`1,248 leads`, `98.4% SLA`, `94% match rate`) presented as if they were live production numbers. They were never real. This section replaces that framing with what's actually true as of the latest push, across two work sessions: Sept 12 (BYOK/analytics security and honesty pass) and Sept 13 (multi-tenancy, CI, load testing, observability, LLM eval harness).
+This section exists because the rest of the document was originally written as aspirational product marketing, with invented metrics (`1,248 leads`, `98.4% SLA`, `94% match rate`) presented as if they were live production numbers. They were never real. This section replaces that framing with what's actually true as of the latest push, across two work sessions: Sept 12 (BYOK/analytics security and honesty pass) and Sept 13 (multi-tenancy, CI, load testing, observability, LLM eval harness). A third pass on Sept 14 built and tested a production hosting path (Cloudflare Pages + Oracle Cloud VM) and fixed what that testing exposed — see 3.11.
 
 **What's real and working:**
 - The core pipeline logic: inbound webhook ingestion with Redis idempotency locks, a 5-tier enrichment waterfall with real fallback code paths, MEDDPICC scoring with hard-cap rules, structured LLM output via Pydantic schemas, and a real Temporal-or-in-process execution fallback.
@@ -22,7 +22,8 @@ This section exists because the rest of the document was originally written as a
 - **An LLM eval harness** (`tests/evals/`, run manually — real API calls, not part of CI) that checks the MEDDPICC scoring rubric's actual claims against 5 real transcripts: the Rule 6.2/6.7 hard caps, Hinglish verbatim preservation, and an anti-hallucination check on every "direct" evidence quote. Running it once found that real MEDDPICC diagnosis had been silently degrading to a hardcoded mock scorecard for every deal, regardless of transcript — see below.
 - Pipeline Analytics (`/analytics` view) — every number is computed from real Postgres/Redis data (funnel counts, SLA latency buckets from real timestamps, LLM token/cost telemetry from `llm_usage_logs`, a real Redis-backed duplicate counter).
 - BYOK key storage — AES-256 Fernet encryption at rest, real per-tenant auth on every endpoint, a working ingest-key rotation flow in the UI.
-- 125 backend unit tests passing (100 → 118 → 125 across the two sessions); both frontend and backend build clean.
+- 134 backend unit tests passing (100 → 118 → 125 → 134 across three sessions); both frontend and backend build clean. The older `tests/integration/` suite is not run by CI and 7 of its 8 tests are stale (they predate JWT tenant resolution and fail identically on the pre-Sept-14 code).
+- **A tested production deploy path** (Sept 14): `docker-compose.prod.yml` (API, Temporal worker, Temporal server, Caddy with automatic HTTPS) and a GitHub Actions job that deploys after CI passes, health-checks, and **automatically rolls back** a release that doesn't come up healthy — exercised locally with a deliberately broken release. See 3.11, `DEPLOYMENT.md`, `HOSTING_EXPLAINED.md`.
 
 **The single most important finding, so it doesn't get buried:** the eval harness's first real run discovered that **real deal diagnostics were never actually scored by an LLM.** `app/core/llm_router.py`'s Gemini call used a 30s timeout against a reasoning-variant model that regularly spent 6,600+ tokens "thinking" before writing output on the MEDDPICC schema, timing out silently; Groq's call had no `max_tokens` set and truncated mid-response, failing schema validation. Both fell through to `generate_mock_medpicc()` — a hardcoded scorecard, identical regardless of what the transcript said. Every deal diagnosis this product had ever produced against a real user or demo was that same static scorecard. Fixed (disable Gemini's thinking budget, set explicit `max_tokens` on Groq/OpenAI); verified with all 5 golden cases now passing against a real model.
 
@@ -33,7 +34,7 @@ This section exists because the rest of the document was originally written as a
 **What's still missing for this to be a real SaaS, not a demo:**
 - **No self-serve signup UI, no billing, no plans.** Registration (`/v1/auth/register`) works and correctly provisions a real isolated tenant — that part is real now — but there's no pricing, payment, or usage-metering layer on top of it.
 - **No URL routing.** The entire app is one page with React state (`currentView`) switching between views — there is no `/dashboard`, no `/inbound`, no shareable link, no browser back button, and a page refresh drops you back to the start. Every "Route: `/xyz`" in Section 2 below describes an in-app view, not an actual URL.
-- **Runs on free-tier infra that sleeps.** Render's free plan spins the service down after inactivity; a cron-job.org keep-alive ping was added specifically to fight this (see `/ping` route), which is itself a sign this isn't provisioned like a real paying product yet.
+- **Not yet live on the new infrastructure.** The Cloudflare Pages + Oracle VM path is built and tested locally but not provisioned (it needs the owner's cloud accounts). The live instance is still Render's free plan, which sleeps after 15 minutes idle and needs a keep-alive pinger. The Oracle Always Free VM doesn't sleep, but Oracle can reclaim it if it stays near-idle for 7 days.
 - **No real customer has ever used this.** Every case study, company name, and dollar figure in Section 7 is an illustrative persona written to pressure-test the design, not a testimonial. The 6-Signal Radar and Champion Kit's real-world usefulness is still unvalidated — see Section 9.
 
 **Bottom line:** this went from "well-built prototype with an undiscovered systemic auth hole and a silently-broken core AI feature" to "well-built prototype with real tenant isolation, real CI, real measured performance, and a verified-working AI diagnosis path" in the space of two sessions. It is still not, today, something a stranger could sign up for and pay for — there's no billing and no proven real-world usage of the AI outputs. See Section 8 for current operational status and Section 9 for what's left.
@@ -81,6 +82,7 @@ This section exists because the rest of the document was originally written as a
    - [3.8 User Authentication & Single Unified Profile Architecture (`Sales Representative`)](#38-user-authentication--single-unified-profile-architecture-sales-representative)
    - [3.9 Recent Hardening — What Was Actually Fixed on Sept 12, 2026](#39-recent-hardening--what-was-actually-fixed-on-sept-12-2026)
    - [3.10 Recent Hardening — Sept 13, 2026 (Multi-Tenancy, CI, Load Testing, Observability, Evals)](#310-recent-hardening--sept-13-2026-multi-tenancy-ci-load-testing-observability-evals)
+   - [3.11 Production Hosting & Hardening — Sept 14, 2026](#311-production-hosting--hardening--sept-14-2026)
 4. [AI Logic, Prompt Engineering & Mathematical Evaluation Rubrics](#4-ai-logic-prompt-engineering--mathematical-evaluation-rubrics)
    - [4.1 Inbound Qualification Prompt & Pydantic Validation](#41-inbound-qualification-prompt--pydantic-validation)
    - [4.2 Evidence-Based MEDDPICC 8-Box Diagnostic Engine](#42-evidence-based-medpicc-8-box-diagnostic-engine)
@@ -114,7 +116,7 @@ Unlike legacy CRM database wrappers or superficial sales copilot plug-ins, Whips
 3. **Pre-Call Meeting Intelligence**: Generates executive psychographic profiles, targeted value hooks, icebreakers, and tailored discovery questions before every customer conversation.
 4. **7-Filter Champion Battle Briefs**: Arms internal customer champions with board-level business cases, ROI models, security blueprints, and landmine counters to win closed-door committee votes.
 5. **Autonomous Account Signal Radar**: Continuously monitors accounts across 6 strategic triggers (leadership changes, funding rounds, tech stack shifts, hiring spikes, vendor fatigue, regulatory pressure) to generate high-converting outreach hooks.
-6. **Zero-Capital Compute & BYOK Security**: Operates on ₹0 default compute using Google Gemini 2.5 Flash (1M free token tier) and Groq Llama 3.3 70B, backed by an AES-256 Fernet encrypted Key Vault so enterprises pay zero platform markups and never expose confidential sales data.
+6. **Zero-Capital Compute & BYOK Security**: Operates on ₹0 default compute using Google Gemini (`gemini-flash-latest`, free tier) with Groq (`openai/gpt-oss-20b`, free tier) as the fallback, backed by an AES-256 Fernet encrypted Key Vault so enterprises pay zero platform markups and never expose confidential sales data.
 
 ---
 
@@ -380,9 +382,9 @@ The Whipstitch user interface is organized into a clean, desktop sidebar with tw
 #### Supported Providers & Features:
 1. **Supported Providers (7 Vault Slots)**:
    - `Google Gemini`: Free 1M context tier for long transcripts and deep MEDDPICC audits.
-   - `Groq Cloud`: Ultra-fast Llama 3.3 70B inference engine (800 tokens/sec).
+   - `Groq Cloud`: Fast hosted inference; the router's second tier (`openai/gpt-oss-20b`).
    - `OpenAI`: GPT-4o and advanced reasoning models.
-   - `Anthropic`: Claude 3.5 Sonnet for nuanced executive brief synthesis.
+   - `Anthropic`: A key can be stored, but the LLM router doesn't call Anthropic yet (it isn't in the fallback chain — see 3.3).
    - `Apollo.io`: B2B contact enrichment and waterfall lead discovery.
    - `Google Serper`: Live web search for psychographic profiling (2,500 free queries/mo).
    - `HubSpot CRM`: Bidirectional lead and deal stage synchronization token.
@@ -439,7 +441,7 @@ The Whipstitch user interface is organized into a clean, desktop sidebar with tw
 
 ## 3. Deep-Dive Technical Architecture & Resilient Engineering
 
-Whipstitch is engineered to enterprise-grade fault-tolerant standards. It guarantees **100% uptime and seamless local development execution** through a multi-tier resilient architecture:
+Whipstitch is engineered to enterprise-grade fault-tolerant standards. It is built to **keep serving when optional dependencies are down** (Temporal, Redis, and — for local development — Postgres) through a multi-tier fallback architecture. That is graceful degradation, not an uptime guarantee:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -461,7 +463,7 @@ Whipstitch is engineered to enterprise-grade fault-tolerant standards. It guaran
 │                                           ▼                                                      │
 │                                [CORE ACTIVITY ENGINES]                                           │
 │   • Enrichment Waterfall (Apollo ➔ PDL ➔ Crawl4AI ➔ LLM)                                        │
-│   • Multi-LLM Router (Gemini 2.5 Flash ➔ Groq Llama 3.3 ➔ OpenAI ➔ Mock)                        │
+│   • Multi-LLM Router (Gemini ➔ Groq gpt-oss-20b ➔ OpenAI gpt-4o ➔ Mock)                         │
 │   • Blackboard Battlecard Orchestrator & 6-Signal Agent                                          │
 │   • Psychographic Profiler & 7-Filter Champion Kit Engine                                        │
 │   • Buying Committee Service & Real-Time SSE Stream                                              │
@@ -488,33 +490,38 @@ In `app/db/session.py`, Whipstitch implements an intelligent **Resilient Session
 Whipstitch uses Temporal.io for durable, multi-step distributed sagas with automatic retries and failure recovery:
 - **Workflows**: `InboundLeadWorkflow`, `OutboundProspectingWorkflow`, `DealDiagnosticWorkflow`, `MeetingPrepWorkflow`, `SLAMonitoringWorkflow`.
 - **Direct Activity Fallback Pattern**: If the Temporal worker or local Temporal server is offline, API route handlers (`app/api/v1/deals.py`, `app/api/v1/outbound.py`, `app/api/v1/meetings.py`) detect the connection timeout and **immediately execute the underlying activity function directly in-process**.
-- **Impact**: Zero downtime. Endpoints return full, verified data in 500ms whether Temporal is online or offline.
+- **Impact**: Endpoints keep working when Temporal is unreachable (the connect attempt is capped at 0.5s), at a cost: inline work runs inside the HTTP request and is lost if the process dies mid-way. With Temporal up, `/diagnose` returns `202 scheduled` in milliseconds and the worker does the work durably.
+- **Production guard (Sept 14)**: the worker refuses to start on the SQLite fallback. It runs in its own container, so a private SQLite file would hide every workflow result from the API (found while testing the production stack — see 3.11).
 
 ---
 
 ### 3.3 Multi-LLM Fallback Cascade & Zero-Cost Compute Economics
 In `app/core/llm_router.py`, Whipstitch routes AI completion requests through an intelligent multi-provider cascade:
 
+```mermaid
+flowchart TB
+    R["call_structured_llm(response_model)"] --> G{"Gemini key?<br/>tenant BYOK first, then platform"}
+    G -->|"yes"| G1["Gemini gemini-flash-latest<br/>thinking budget disabled"]
+    G -->|"no"| Q
+    G1 -->|"valid schema"| OK["return result<br/>+ write llm_usage_logs"]
+    G1 -->|"error / timeout / invalid"| Q{"Groq key?"}
+    Q -->|"yes"| Q1["Groq openai/gpt-oss-20b<br/>explicit max_tokens"]
+    Q -->|"no"| O
+    Q1 -->|"valid schema"| OK
+    Q1 -->|"error"| O{"OpenAI key?"}
+    O -->|"yes"| O1["OpenAI gpt-4o<br/>(or the preferred gpt model)"]
+    O -->|"no"| M
+    O1 -->|"valid schema"| OK
+    O1 -->|"error"| M{"MEDDPICC scoring?"}
+    M -->|"yes"| MK["deterministic mock scorecard<br/>model_used = mock-deterministic-v1"]
+    M -->|"no"| ERR["raise ValueError"]
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                 LLM ROUTING & FALLBACK CASCADE              │
-├─────────────────────────────────────────────────────────────┤
-│  PRIMARY (Default Compute · ₹0 Free Tier):                  │
-│  ➜ Google Gemini 2.5 Flash (1,000,000 token context)        │
-│    Cost: $0.00 / 1M tokens · Speed: ~1.2s response          │
-├─────────────────────────────────────────────────────────────┤
-│  SECONDARY (High-Speed Fallback · ₹0 Free Tier):            │
-│  ➜ Groq Llama 3.3 70B Versatile (800 tokens/second)         │
-│    Cost: $0.00 / 1M tokens · Speed: ~400ms response         │
-├─────────────────────────────────────────────────────────────┤
-│  TERTIARY (Enterprise Fallback · BYOK Vault):               │
-│  ➜ OpenAI GPT-4o / GPT-4o-mini                              │
-│  ➜ Anthropic Claude 3.5 Sonnet                              │
-├─────────────────────────────────────────────────────────────┤
-│  OFFLINE / TEST FALLBACK:                                   │
-│  ➜ Deterministic Mock Fallback (Guarantees tests pass 100%) │
-└─────────────────────────────────────────────────────────────┘
-```
+
+- A key whose value contains `mock` counts as absent, so a fresh clone falls straight through to the mock.
+- Every call's provider, model, tokens, latency and BYOK flag is written to `llm_usage_logs`
+  (the source for Pipeline Analytics' token telemetry). Cost is only computed for BYOK calls.
+- `model_used` is the honesty signal: `mock-deterministic-v1` means no real model scored the deal —
+  the exact failure Section 0 describes. Anthropic keys can be stored in the vault but aren't in this chain.
 
 ---
 
@@ -564,7 +571,7 @@ Whipstitch implements an enterprise-grade user authentication and identity syste
   - Issues signed HS256 JSON Web Tokens with a 7-day configurable lifetime (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`).
   - Contains standard claims: `sub` (User UUID), `email`, `name`, `role` (`sales_representative`), and `tenant_id`.
 - **Dual-Authentication Layer (`app/api/deps.py`)**:
-  - Simultaneously supports `Authorization: Bearer <jwt>` tokens for web browser sessions and `X-API-Key` headers for automated CI/CD test runners and background workers without conflict.
+  - Supports `Authorization: Bearer <jwt>` for browser sessions — the only credential the frontend sends as of Sept 14 — and a shared `X-API-Key` for scripts and load tests. The shared key resolves **only** to the default tenant, is no longer shipped in the frontend bundle, and production refuses to boot if it (or `JWT_SECRET_KEY` / `ENCRYPTION_MASTER_KEY`) is still the value committed to the repo.
 - **Pre-Seeded Ground 0 User**:
   - Default Sales Representative account automatically seeded upon initialization:
     - **Email**: `rep@trifidmedia.in`
@@ -605,6 +612,79 @@ A second pass, run as five phases end to end, each committed and tested before m
 6. **Lead detail API fabricated data for unprocessed leads**, the same pattern as items 1 and 3 from Sept 12: a lead with no real enrichment/qualification yet was shown a fake `88/100` score, `"apollo"` provider, and an invented "Fintech & Payments, 220 employees" profile. The frontend compounded it — the outreach-draft section never read the real API response at all, always rendering the same three hardcoded sentences. Fixed: both now render an honest empty state ("Not yet enriched.", "Not yet qualified") instead of fabricated data, verified live by ingesting a real lead with no worker running and inspecting its detail drawer.
 
 Every one of these six was found by actually running the code — a real cross-tenant request, a real load test, a real LLM call — not by reading it and reasoning about what it probably does. That is the pattern worth repeating for whatever gets built next.
+
+---
+
+### 3.11 Production Hosting & Hardening — Sept 14, 2026
+
+A third pass: build a real production hosting path, test it against the real stack locally, and
+fix whatever that testing exposed. Operator steps are in `DEPLOYMENT.md`; the concepts (Docker,
+Caddy, Cloudflare, Temporal, DNS, CORS) are explained from zero in `HOSTING_EXPLAINED.md`.
+
+**Target architecture** (built and tested; not yet provisioned, since that needs the owner's
+Oracle, Cloudflare and GitHub accounts):
+
+```mermaid
+flowchart LR
+    U["Browser"] -->|"loads app"| PG["Cloudflare Pages<br/>static React build"]
+    U -->|"API calls, HTTPS"| CAD
+
+    subgraph VM["Oracle Cloud Always Free ARM VM"]
+        CAD["Caddy<br/>only public ports 80/443<br/>auto HTTPS"] --> API["api<br/>FastAPI"]
+        API --> TMP["temporal"]
+        WRK["worker"] <--> TMP
+        TMP --> TDB[("temporal-postgres")]
+    end
+
+    API --> SB[("Supabase Postgres<br/>all product data")]
+    WRK --> SB
+    GH["GitHub Actions"] -->|"after CI passes:<br/>SSH, deploy, health-check,<br/>auto-rollback"| VM
+```
+
+What was built, and what testing it found:
+
+1. **Split frontend/backend hosting.** The frontend reads its API origin from a build-time
+   variable (`VITE_API_BASE_URL`), and the API allows exactly the configured `CORS_ORIGINS`.
+   Verified in a real browser with the frontend and API on different origins: login, deal
+   health, report download and the live committee stream all worked.
+2. **The shared API key was shipped in the frontend bundle.** `frontend/src/api.js` hardcoded
+   `X-API-Key` and sent it on every request, so anyone could read it from the public JS file.
+   Removed. The browser now authenticates only with its JWT. The SSE stream is read with
+   `fetch` (the browser's `EventSource` can't send an `Authorization` header), and the PDF
+   report downloads as an authenticated blob instead of a bare link.
+3. **The live committee stream crashed in production.** `committee_service.py` used a stdlib
+   logger with structlog-style keyword arguments. That raises `TypeError` at `INFO` level,
+   which production uses. Tests ran at `WARNING`, so the log call never executed and CI stayed
+   green. Fixed by switching to structlog, with a regression test that runs at `INFO` and fails
+   on the old code.
+4. **API and worker silently split into two databases.** Running `docker-compose.prod.yml`
+   with an unreachable `DATABASE_URL`, both containers fell back to *their own* SQLite files.
+   The API's file held 1 diagnosis and the worker's held 3, for a deal the worker's file didn't
+   even contain. Every workflow result was invisible to the API. The worker now refuses to start
+   on the fallback, crash-looping visibly until Postgres is reachable. Tested.
+5. **Production ran on secrets published in the repo.** `API_KEY`, `JWT_SECRET_KEY` and
+   `ENCRYPTION_MASTER_KEY` default to values on GitHub, and a deploy that forgot one kept running
+   on it. A known JWT key lets anyone forge a session for any tenant. `render.yaml` never set
+   `API_KEY` at all. Settings now fail validation in production on any committed default or
+   `change-me` placeholder, naming the variable. `render.yaml` generates `API_KEY`. Tested.
+6. **Container and proxy hardening:**
+   - Only Caddy publishes ports. Docker's published ports bypass `ufw`, so an internal service
+     is private only if it's never published.
+   - The Temporal UI binds to loopback, reached over an SSH tunnel. `/metrics` returns 404 publicly.
+   - SSE passes through Caddy unbuffered: events arrived at +0.03 s, 0.63 s, 1.33 s and 1.83 s
+     rather than all at once.
+   - The backend image runs as a non-root user.
+   - Emulated `arm64` build: the API and worker both import cleanly.
+7. **CI-gated deploy with automatic rollback** (`.github/workflows/deploy.yml`,
+   `scripts/deploy.sh`). After CI passes on `main`, the job SSHes to the VM (pinned host key),
+   checks out the commit, rebuilds, restarts, and polls `/health`. Tested against the real
+   compose stack from a local git origin:
+   - Same-commit redeploy: exit 0.
+   - Good release: exit 0.
+   - A release that crashes on import: exit 1, automatically re-released the previous commit,
+     which kept serving.
+
+Also corrected: the Section 8.5 explanation of the cron-job.org failures, which was wrong.
 
 ---
 
@@ -776,7 +856,7 @@ Whipstitch implements a fully relational, ACID-compliant database schema with fo
 
 ## 6. Complete REST API Route Catalog
 
-The table below was regenerated by grepping every `@router.get/post/put/delete` decorator in `app/api/` against its router's `prefix=`, not copied from an earlier draft — it reflects what actually exists in the code as of this push. Most routes require the `X-API-Key` header (`verify_api_key` dependency, defined per-router); `auth.py` routes use JWT instead.
+The table below was regenerated by grepping every `@router.get/post/put/delete` decorator in `app/api/` against its router's `prefix=`, not copied from an earlier draft — it reflects what actually exists in the code as of this push. Since Sept 13, user-facing routes resolve the tenant from the caller's JWT (`resolve_tenant` in `app/api/deps.py`); the shared `X-API-Key` still authenticates but maps only to the default tenant, and webhook ingestion uses per-tenant ingest keys. Rows below that mention the Sept 12 `X-API-Key` fix are kept as history.
 
 | Method | Endpoint Route | Description |
 |---|---|---|
@@ -830,7 +910,7 @@ The table below was regenerated by grepping every `@router.get/post/put/delete` 
 | `GET` | `/v1/analytics/leads-over-time` | Daily time series for the velocity chart. |
 | `GET` | `/v1/analytics/pipeline` | Funnel, provider/model breakdowns, SLA buckets, duplicate count, token telemetry — the endpoint that powers Pipeline Analytics, fully real. |
 | `GET` | `/v1/analytics/audit-logs` | Recent workflow/activity execution log entries. |
-| `GET` | `/metrics` | **New Sept 13, 2026.** Prometheus text format — request count and latency histograms by method/route-pattern/status. No auth (standard for a scrape endpoint; not tenant data). |
+| `GET` | `/metrics` | **New Sept 13, 2026.** Prometheus text format — request count and latency histograms by method/route-pattern/status. No auth (standard for a scrape endpoint; not tenant data). On the Oracle deployment Caddy returns 404 for it publicly; scrape it from inside the Docker network. |
 
 ---
 
@@ -950,15 +1030,19 @@ The table below was regenerated by grepping every `@router.get/post/put/delete` 
 
 This section states what was actually run and observed, on the date stated, with no rounding up. It replaces an earlier version of this section that referenced a stale test count and a browser-recording artifact from an unrelated local tool path that no longer applies to this repo.
 
-### 8.1 Automated Test Suite — verified Sept 13, 2026
+### 8.1 Automated Test Suite — verified Sept 14, 2026
 ```bash
 python -m pytest tests/unit -q
-============================== 125 passed, 4 warnings in ~13s ==============================
+============================== 134 passed, 4 warnings in ~14s ==============================
 ```
-125 unit tests pass (100 on Sept 12 → 118 after the tenant-isolation and observability work → 125 after the eval-driven LLM fixes). Verified in three configurations, not just one: the SQLite-degraded path, a real Postgres 16, and a real Postgres 16 + Redis 7 together — running against real Postgres for the first time surfaced 24 failures the SQLite path had been silently hiding (see 3.10). `tests/evals/` (5 LLM eval cases against a real model) is separate and intentionally not part of this count or CI — see 4.7.
+134 unit tests pass (100 on Sept 12 → 118 after the tenant-isolation and observability work → 125 after the eval-driven LLM fixes → 134 after the Sept 14 deployment work: committee logging regression, worker SQLite guard, production secrets guard). Verified in three configurations, not just one: the SQLite-degraded path, a real Postgres 16, and a real Postgres 16 + Redis 7 together — running against real Postgres for the first time surfaced 24 failures the SQLite path had been silently hiding (see 3.10). `tests/evals/` (5 LLM eval cases against a real model) is separate and intentionally not part of this count or CI — see 4.8.
+
+`tests/integration/` is also outside CI, and 7 of its 8 tests fail — identically on the commit before the Sept 14 work, so they're pre-existing, not a regression. They call routes without a session and mock database call order from before tenant resolution; they need rewriting against the `tests/unit` fixtures or removing (deals and BYOK settings are already covered by `test_tenant_isolation.py`).
 
 ### 8.2 Continuous Integration — added Sept 13, 2026
 `.github/workflows/ci.yml` runs on every push: backend tests against the degraded path, backend tests against real Postgres + Redis with migrations applied first, and the frontend build. Did not exist before this date — 100+ passing tests meant nothing if nobody ran them before merging.
+
+A second workflow, `.github/workflows/deploy.yml` (Sept 14), runs only after CI succeeds on `main`: SSH to the VM, `scripts/deploy.sh <sha>`, health-gated, automatic rollback. It activates once merged to `main`, because GitHub reads `workflow_run` triggers from the default branch.
 
 ### 8.3 Frontend Production Build — verified Sept 13, 2026
 ```bash
@@ -976,13 +1060,14 @@ See `markdownfiles/BENCHMARK.md` in full. Headline: `POST /v1/events/ingest` at 
 ### 8.5 Live Endpoint Verification — verified Sept 12, 2026
 The deployed instance at `whipstitch.onrender.com` was queried directly:
 - `GET /ping` → `200 OK`, 2-byte body, confirming the app itself is healthy.
-- The keep-alive cron job on cron-job.org reports "Failed (output too large)" on every run anyway — not because the app is broken, but because Render's Cloudflare edge serves the response as `Transfer-Encoding: chunked` with no `Content-Length`, which appears to trip cron-job.org's size guard regardless of actual body size. The HTTP request still reaches the origin and still resets Render's spin-down timer; only cron-job.org's own dashboard reporting is wrong.
+- The keep-alive cron job on cron-job.org reported "Failed (output too large)". **Correction (Sept 14):** an earlier version of this section blamed chunked transfer encoding, and that was wrong. The job ran every 15 minutes, Render's free plan sleeps after 15 minutes idle, and scheduling jitter pushed gaps past that window. The pinger then hit a sleeping service and got Render's wake-up page instead of the 2-byte `/ping` body. Fix: ping `/ping` every 5 minutes. On the Oracle VM there's no sleep and no pinger is needed.
 
 ### 8.6 Deployment Reality
-- Single Render free-tier web service, Supabase Postgres, Upstash Redis (optional — the app degrades to in-process/in-memory behavior without it, per `app/db/session.py`'s `ResilientSessionFactory` and the process-local idempotency fallback in `app/core/idempotency.py`).
+- **Built and tested, not yet provisioned:** Cloudflare Pages (frontend) + an Oracle Cloud Always Free ARM VM running `docker-compose.prod.yml` (API, Temporal worker, Temporal server with its own Postgres, Caddy with automatic HTTPS), with the same Supabase for product data. Verified locally against the real stack — see 3.11. Setup: `DEPLOYMENT.md`; concepts: `HOSTING_EXPLAINED.md`.
+- **Live today:** a single Render free-tier web service (the monolith `Dockerfile` — FastAPI serves the React build, workflows run inline, no Temporal), Supabase Postgres, Upstash Redis (optional — the app degrades to in-process/in-memory behavior without it, per `app/db/session.py`'s `ResilientSessionFactory` and the process-local idempotency fallback in `app/core/idempotency.py`).
 - `MOCK_APOLLO=true` by default; real Apollo credits are never spent outside a deliberate demo-recording session.
 - Real multi-tenancy exists in the code (Sept 13) — registration provisions an isolated tenant + user — but only one tenant (`trifid_media`) has ever actually been used in practice. There's still no self-serve signup UI or billing on top of the working registration API.
-- The deployed Render instance has not yet been redeployed with the Sept 13 changes as of this writing — everything in 3.10 and 8.1–8.4 is verified locally against real Postgres/Redis/Temporal in Docker, not yet against the live `whipstitch.onrender.com` URL.
+- The deployed Render instance has not yet been redeployed with the Sept 13 changes as of this writing — everything in 3.10 and 8.1–8.4 is verified locally against real Postgres/Redis/Temporal in Docker, not yet against the live `whipstitch.onrender.com` URL. Before that redeploy: production now refuses to boot on repo-default secrets, so `JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` must be set in Render (`render.yaml` now generates `API_KEY`).
 
 ---
 
@@ -997,6 +1082,7 @@ This was the gap between "portfolio demo" and "thing I'd let someone sign up for
 - ~~CI on push~~ — done. `.github/workflows/ci.yml`, three jobs, real Postgres + Redis.
 - ~~A second, independent security pass~~ — done, and it found what it was looking for: the same client-trusted-tenant_id pattern in 10 more routes, several with no auth at all.
 - **Still open: URL routing.** `react-router` (or equivalent) so views are shareable, bookmarkable, and survive a refresh. Lower risk than the security items, so it was deliberately deferred — genuinely just not done yet.
+- ~~A real deploy path~~ — built Sept 14: Cloudflare Pages + Oracle VM, CI-gated deploy with automatic rollback (3.11). **Still open: provisioning it** with real accounts, then retiring the Render instance.
 
 ### Phase 2 — Prove it works on one real account
 - Get one real design partner (even the founder's own outbound motion) running through the full flow with real Apollo credits, real HubSpot sync, real call transcripts — not seeded/mock data.
@@ -1016,7 +1102,7 @@ The original roadmap's ideas aren't bad, they're just premature. In rough order 
 ## 10. Conclusion: Market Fit & Honest Recommendation
 
 ### What this actually is
-A well-engineered technical prototype of a revenue-intelligence platform, and — after two sessions of actually running the code instead of reading it — a demonstrably more honest one. The distributed-systems work is real: Temporal sagas with a genuine in-process fallback (now with a bounded connect timeout instead of a 6.4s stall), a resilient Postgres/SQLite database layer, a multi-LLM cascade with cost-aware BYOK routing and enforced tenant isolation, Redis-backed idempotency and rate limiting, real CI, real load-test numbers, and an eval harness that caught the single largest bug either session found. That combination — not just building the thing, but building the harness that proves it works and then acting on what it finds — is a stronger demonstration of backend engineering judgment than the architecture alone.
+A well-engineered technical prototype of a revenue-intelligence platform, and — after two sessions of actually running the code instead of reading it — a demonstrably more honest one. The distributed-systems work is real: Temporal sagas with a genuine in-process fallback (now with a bounded connect timeout instead of a 6.4s stall), a resilient Postgres/SQLite database layer, a multi-LLM cascade with cost-aware BYOK routing and enforced tenant isolation, Redis-backed idempotency and rate limiting, real CI, a tested deploy pipeline with automatic rollback, real load-test numbers, and an eval harness that caught the single largest bug either session found. That combination — not just building the thing, but building the harness that proves it works and then acting on what it finds — is a stronger demonstration of backend engineering judgment than the architecture alone.
 
 ### What it is not, yet
 A SaaS a stranger could find, sign up for, and pay for. Registration now correctly provisions an isolated tenant — that part is real — but there's still no self-serve UI polish, no billing, and no URL routing. Zero real customers have ever used it, and the 6-Signal Radar / Champion Kit's real-world usefulness is exactly as unvalidated as it was before (their MEDDPICC sibling's bug is fixed; theirs hasn't even been checked). Every dollar figure, percentage, and customer name in Sections 1 and 7 is illustrative, not measured.

@@ -131,13 +131,17 @@ sequenceDiagram
     B->>DNS: Where is whipstitch.pages.dev?
     DNS-->>B: Cloudflare IP (nearest data center)
     B->>CF: TLS handshake (Cloudflare's certificate)
-    B->>CF: GET /deals/123
-    Note over CF: No file called /deals/123 exists,<br/>so Pages returns index.html (SPA fallback)
+    B->>CF: GET /
     CF-->>B: index.html (Cache-Control: no-cache)
     B->>CF: GET /assets/index-a1b2c3.js
     CF-->>B: JS bundle (cached 1 year, filename changes each build)
-    Note over B: React boots, reads the URL /deals/123,<br/>renders the Deal page, then calls the API
+    Note over B: React boots and shows the default view,<br/>then calls the API
 ```
+
+**Refreshing on some other path** (say `/anything`) still loads the app instead of a 404:
+Pages serves `index.html` for unknown paths when the build has no `404.html` (SPA fallback).
+Today the app switches views with React state, not URLs (no router yet), so every path lands
+on the default view. When URL routing is added, deep links will work with no hosting change.
 
 **Why the odd caching rules (`frontend/public/_headers`)?** Vite puts a hash in every asset
 filename (`index-a1b2c3.js`). A new build means a new filename, so old files can be cached
@@ -598,7 +602,7 @@ flowchart TB
 | **Bad deploy** | Nothing (old version keeps serving) | `deploy.sh` auto-rollback |
 | **Upstash Redis** down | Nothing | In-process locks (single api container) |
 | **Supabase** down | Errors: can't log in or load data | Supabase side. `/health` shows `unhealthy` |
-| **Gemini** down | Slower generation | Groq fallback, then template output |
+| **Gemini** down | Slower generation | Groq, then OpenAI if a key is set. After that, deal scoring returns a fixed mock scorecard (`model_used: mock-deterministic-v1`) and battlecards a template |
 | **Caddy** down | API unreachable (frontend still loads) | Docker restarts it |
 | **Whole VM** gone (reclaimed/broken) | API unreachable | New VM + `deploy.sh`; data is safe in Supabase |
 | **Cloudflare Pages** down | Site doesn't load | Cloudflare's side (rare) |
