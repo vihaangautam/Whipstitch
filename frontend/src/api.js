@@ -1,5 +1,6 @@
-const API_KEY = "whipstitch-dev-key-12345";
-const BASE_URL = "";
+// Where the API lives. Empty means same origin (the Render build, where FastAPI serves this
+// bundle itself). Set VITE_API_BASE_URL at build time when the frontend is hosted separately.
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const AUTH_TOKEN_KEY = "whipstitch_auth_token";
 
 export function getAuthToken() {
@@ -28,7 +29,6 @@ export function clearAuthToken() {
 
 const headers = {
   "Content-Type": "application/json",
-  "X-API-Key": API_KEY,
 };
 
 const initialToken = getAuthToken();
@@ -36,8 +36,14 @@ if (initialToken) {
   headers["Authorization"] = `Bearer ${initialToken}`;
 }
 
+// For requests that must not set Content-Type themselves (FormData, downloads, streams).
+function authHeaders() {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function loginUser(email, password) {
-  const res = await fetch(`${BASE_URL}/v1/auth/login`, {
+  const res = await fetch(`${API_BASE_URL}/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -54,7 +60,7 @@ export async function loginUser(email, password) {
 }
 
 export async function registerUser(payload) {
-  const res = await fetch(`${BASE_URL}/v1/auth/register`, {
+  const res = await fetch(`${API_BASE_URL}/v1/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -71,7 +77,7 @@ export async function registerUser(payload) {
 }
 
 export async function demoLoginUser() {
-  const res = await fetch(`${BASE_URL}/v1/auth/demo-login`, {
+  const res = await fetch(`${API_BASE_URL}/v1/auth/demo-login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
   });
@@ -87,11 +93,10 @@ export async function demoLoginUser() {
 
 export async function submitOnboarding(payload) {
   const token = getAuthToken();
-  const res = await fetch(`${BASE_URL}/v1/auth/onboarding`, {
+  const res = await fetch(`${API_BASE_URL}/v1/auth/onboarding`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-API-Key": API_KEY,
       "Authorization": `Bearer ${token}`,
     },
     body: JSON.stringify(payload),
@@ -107,11 +112,10 @@ export async function fetchCurrentUser() {
   const token = getAuthToken();
   if (!token) return null;
   try {
-    const res = await fetch(`${BASE_URL}/v1/auth/me`, {
+    const res = await fetch(`${API_BASE_URL}/v1/auth/me`, {
       headers: {
         "Content-Type": "application/json",
-        "X-API-Key": API_KEY,
-        "Authorization": `Bearer ${token}`,
+          "Authorization": `Bearer ${token}`,
       },
     });
     if (!res.ok) {
@@ -126,7 +130,7 @@ export async function fetchCurrentUser() {
 
 export async function fetchAnalyticsSummary(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/analytics/summary?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/analytics/summary?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch analytics summary");
     return await res.json();
   } catch (err) {
@@ -148,7 +152,7 @@ export async function fetchAnalyticsSummary(tenantId = "trifid_media") {
 
 export async function fetchLeadsOverTime(tenantId = "trifid_media", days = 7) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/analytics/leads-over-time?tenant_id=${tenantId}&days=${days}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/analytics/leads-over-time?tenant_id=${tenantId}&days=${days}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch leads over time");
     return await res.json();
   } catch (err) {
@@ -165,7 +169,7 @@ export async function fetchLeadsOverTime(tenantId = "trifid_media", days = 7) {
 
 export async function fetchPipelineAnalytics(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/analytics/pipeline?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/analytics/pipeline?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch pipeline analytics");
     return await res.json();
   } catch (err) {
@@ -176,7 +180,7 @@ export async function fetchPipelineAnalytics(tenantId = "trifid_media") {
 
 export async function fetchAuditLogs(tenantId = "trifid_media", limit = 10) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/analytics/audit-logs?tenant_id=${tenantId}&limit=${limit}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/analytics/audit-logs?tenant_id=${tenantId}&limit=${limit}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch audit logs");
     return await res.json();
   } catch (err) {
@@ -187,7 +191,7 @@ export async function fetchAuditLogs(tenantId = "trifid_media", limit = 10) {
 
 export async function fetchInboundLeads(tenantId = "trifid_media", search = "", status = "") {
   try {
-    let url = `${BASE_URL}/v1/leads?tenant_id=${tenantId}`;
+    let url = `${API_BASE_URL}/v1/leads?tenant_id=${tenantId}`;
     if (search) url += `&search=${encodeURIComponent(search)}`;
     if (status) url += `&status=${encodeURIComponent(status)}`;
     const res = await fetch(url, { headers });
@@ -200,14 +204,14 @@ export async function fetchInboundLeads(tenantId = "trifid_media", search = "", 
 }
 
 export async function fetchLeadDetail(leadId) {
-  const res = await fetch(`${BASE_URL}/v1/leads/${leadId}`, { headers });
+  const res = await fetch(`${API_BASE_URL}/v1/leads/${leadId}`, { headers });
   if (!res.ok) throw new Error("Failed to fetch lead detail");
   return await res.json();
 }
 
 export async function fetchOutboundProspects(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/outbound/prospects?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/outbound/prospects?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch outbound prospects");
     return await res.json();
   } catch (err) {
@@ -217,7 +221,7 @@ export async function fetchOutboundProspects(tenantId = "trifid_media") {
 }
 
 export async function triggerOutboundBatch(tenantId = "trifid_media", batchSize = 3) {
-  const res = await fetch(`${BASE_URL}/v1/outbound/trigger`, {
+  const res = await fetch(`${API_BASE_URL}/v1/outbound/trigger`, {
     method: "POST",
     headers,
     body: JSON.stringify({ tenant_id: tenantId, batch_size: batchSize }),
@@ -227,7 +231,7 @@ export async function triggerOutboundBatch(tenantId = "trifid_media", batchSize 
 }
 
 export async function approveOutboundProspect(prospectId, action = "approve", reason = "") {
-  const res = await fetch(`${BASE_URL}/v1/outbound/prospects/${prospectId}/approve`, {
+  const res = await fetch(`${API_BASE_URL}/v1/outbound/prospects/${prospectId}/approve`, {
     method: "POST",
     headers,
     body: JSON.stringify({ action, rejection_reason: reason }),
@@ -238,7 +242,7 @@ export async function approveOutboundProspect(prospectId, action = "approve", re
 
 export async function fetchTenantConfig(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/tenants/${tenantId}/config`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/tenants/${tenantId}/config`, { headers });
     if (!res.ok) throw new Error("Failed to fetch tenant config");
     return await res.json();
   } catch (err) {
@@ -258,7 +262,7 @@ export async function fetchTenantConfig(tenantId = "trifid_media") {
 }
 
 export async function saveTenantConfig(tenantId, config) {
-  const res = await fetch(`${BASE_URL}/v1/tenants/${tenantId}/config`, {
+  const res = await fetch(`${API_BASE_URL}/v1/tenants/${tenantId}/config`, {
     method: "POST",
     headers,
     body: JSON.stringify(config),
@@ -273,7 +277,7 @@ export async function saveTenantConfig(tenantId, config) {
 
 export async function fetchDeals(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/deals?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/deals?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch deals");
     return await res.json();
   } catch (err) {
@@ -283,7 +287,7 @@ export async function fetchDeals(tenantId = "trifid_media") {
 }
 
 export async function createDeal(payload) {
-  const res = await fetch(`${BASE_URL}/v1/deals`, {
+  const res = await fetch(`${API_BASE_URL}/v1/deals`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -296,9 +300,9 @@ export async function uploadTranscriptFile(dealId, file) {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/transcript`, {
+  const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/transcript`, {
     method: "POST",
-    headers: { "X-API-Key": API_KEY },
+    headers: authHeaders(),
     body: formData,
   });
   if (!res.ok) throw new Error("Failed to upload transcript file");
@@ -309,9 +313,9 @@ export async function uploadTranscriptText(dealId, text) {
   const formData = new FormData();
   formData.append("raw_text", text);
 
-  const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/transcript`, {
+  const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/transcript`, {
     method: "POST",
-    headers: { "X-API-Key": API_KEY },
+    headers: authHeaders(),
     body: formData,
   });
   if (!res.ok) throw new Error("Failed to upload transcript text");
@@ -319,7 +323,7 @@ export async function uploadTranscriptText(dealId, text) {
 }
 
 export async function triggerDealDiagnostic(dealId, payload) {
-  const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/diagnose`, {
+  const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/diagnose`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -330,7 +334,7 @@ export async function triggerDealDiagnostic(dealId, payload) {
 
 export async function fetchMedpiccScorecard(dealId) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/medpicc`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/medpicc`, { headers });
     if (!res.ok) throw new Error("Failed to fetch MEDDPICC scorecard");
     return await res.json();
   } catch (err) {
@@ -345,7 +349,7 @@ export async function fetchMedpiccScorecard(dealId) {
 
 export async function fetchAPIKeys(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/settings/api-keys?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/settings/api-keys?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch API keys");
     return await res.json();
   } catch (err) {
@@ -355,7 +359,7 @@ export async function fetchAPIKeys(tenantId = "trifid_media") {
 }
 
 export async function saveAPIKey(tenantId, provider, apiKey) {
-  const res = await fetch(`${BASE_URL}/v1/settings/api-keys`, {
+  const res = await fetch(`${API_BASE_URL}/v1/settings/api-keys`, {
     method: "POST",
     headers,
     body: JSON.stringify({ tenant_id: tenantId, provider, api_key: apiKey }),
@@ -365,7 +369,7 @@ export async function saveAPIKey(tenantId, provider, apiKey) {
 }
 
 export async function deleteAPIKey(provider, tenantId = "trifid_media") {
-  const res = await fetch(`${BASE_URL}/v1/settings/api-keys/${provider}?tenant_id=${tenantId}`, {
+  const res = await fetch(`${API_BASE_URL}/v1/settings/api-keys/${provider}?tenant_id=${tenantId}`, {
     method: "DELETE",
     headers,
   });
@@ -374,7 +378,7 @@ export async function deleteAPIKey(provider, tenantId = "trifid_media") {
 }
 
 export async function testAPIKeyConnection(provider, apiKey) {
-  const res = await fetch(`${BASE_URL}/v1/settings/api-keys/test`, {
+  const res = await fetch(`${API_BASE_URL}/v1/settings/api-keys/test`, {
     method: "POST",
     headers,
     body: JSON.stringify({ provider, api_key: apiKey }),
@@ -384,7 +388,7 @@ export async function testAPIKeyConnection(provider, apiKey) {
 }
 
 export async function rotateIngestKey() {
-  const res = await fetch(`${BASE_URL}/v1/settings/ingest-key/rotate`, {
+  const res = await fetch(`${API_BASE_URL}/v1/settings/ingest-key/rotate`, {
     method: "POST",
     headers,
   });
@@ -393,7 +397,7 @@ export async function rotateIngestKey() {
 }
 
 export async function testStoredAPIKey(provider, tenantId = "trifid_media") {
-  const res = await fetch(`${BASE_URL}/v1/settings/api-keys/${provider}/test-stored?tenant_id=${tenantId}`, {
+  const res = await fetch(`${API_BASE_URL}/v1/settings/api-keys/${provider}/test-stored?tenant_id=${tenantId}`, {
     method: "POST",
     headers,
   });
@@ -407,7 +411,7 @@ export async function testStoredAPIKey(provider, tenantId = "trifid_media") {
 
 export async function fetchMeetings(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/meetings?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/meetings?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch meetings");
     return await res.json();
   } catch (err) {
@@ -417,7 +421,7 @@ export async function fetchMeetings(tenantId = "trifid_media") {
 }
 
 export async function createMeeting(meetingData, tenantId = "trifid_media") {
-  const res = await fetch(`${BASE_URL}/v1/meetings?tenant_id=${tenantId}`, {
+  const res = await fetch(`${API_BASE_URL}/v1/meetings?tenant_id=${tenantId}`, {
     method: "POST",
     headers,
     body: JSON.stringify(meetingData),
@@ -428,7 +432,7 @@ export async function createMeeting(meetingData, tenantId = "trifid_media") {
 
 export async function fetchPreCallBriefing(meetingId) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/meetings/${meetingId}/briefing`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/meetings/${meetingId}/briefing`, { headers });
     if (!res.ok) throw new Error("Failed to fetch pre-call briefing");
     return await res.json();
   } catch (err) {
@@ -439,7 +443,7 @@ export async function fetchPreCallBriefing(meetingId) {
 
 export async function fetchChampionSellingKit(meetingId) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/meetings/${meetingId}/champion-kit`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/meetings/${meetingId}/champion-kit`, { headers });
     if (!res.ok) throw new Error("Failed to fetch champion kit");
     return await res.json();
   } catch (err) {
@@ -449,7 +453,7 @@ export async function fetchChampionSellingKit(meetingId) {
 }
 
 export async function triggerMeetingPrep(meetingId) {
-  const res = await fetch(`${BASE_URL}/v1/meetings/${meetingId}/prep`, {
+  const res = await fetch(`${API_BASE_URL}/v1/meetings/${meetingId}/prep`, {
     method: "POST",
     headers,
   });
@@ -463,7 +467,7 @@ export async function triggerMeetingPrep(meetingId) {
 
 export async function fetchBattlecards(tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/battlecards?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/battlecards?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error("Failed to fetch battlecards");
     return await res.json();
   } catch (err) {
@@ -474,7 +478,7 @@ export async function fetchBattlecards(tenantId = "trifid_media") {
 
 export async function fetchBattlecardDetail(competitorId, tenantId = "trifid_media") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/battlecards/${competitorId}?tenant_id=${tenantId}`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/battlecards/${competitorId}?tenant_id=${tenantId}`, { headers });
     if (!res.ok) throw new Error(`Failed to fetch battlecard for ${competitorId}`);
     return await res.json();
   } catch (err) {
@@ -484,7 +488,7 @@ export async function fetchBattlecardDetail(competitorId, tenantId = "trifid_med
 }
 
 export async function autoGenerateBattlecards(tenantId) {
-  const res = await fetch(`${BASE_URL}/v1/battlecards/auto-generate`, {
+  const res = await fetch(`${API_BASE_URL}/v1/battlecards/auto-generate`, {
     method: "POST",
     headers,
     body: JSON.stringify({ tenant_id: tenantId }),
@@ -498,7 +502,7 @@ export async function autoGenerateBattlecards(tenantId) {
 
 export async function generateCustomBattlecard(data) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/battlecards/generate`, {
+    const res = await fetch(`${API_BASE_URL}/v1/battlecards/generate`, {
       method: "POST",
       headers,
       body: JSON.stringify(data),
@@ -513,7 +517,7 @@ export async function generateCustomBattlecard(data) {
 
 export async function fetchLiveSignals(tenantId = "trifid_media", accountName = null) {
   try {
-    let url = `${BASE_URL}/v1/signals?tenant_id=${encodeURIComponent(tenantId)}`;
+    let url = `${API_BASE_URL}/v1/signals?tenant_id=${encodeURIComponent(tenantId)}`;
     if (accountName) url += `&account_name=${encodeURIComponent(accountName)}`;
     const res = await fetch(url, { headers });
     if (!res.ok) throw new Error("Failed to fetch live signals");
@@ -525,7 +529,7 @@ export async function fetchLiveSignals(tenantId = "trifid_media", accountName = 
 }
 
 export async function scanBuyingSignals(tenantId) {
-  const res = await fetch(`${BASE_URL}/v1/signals/scan`, {
+  const res = await fetch(`${API_BASE_URL}/v1/signals/scan`, {
     method: "POST",
     headers,
     body: JSON.stringify({ tenant_id: tenantId }),
@@ -538,7 +542,7 @@ export async function scanBuyingSignals(tenantId) {
 }
 
 export async function ingestSignal(signalData) {
-  const res = await fetch(`${BASE_URL}/v1/signals/ingest`, {
+  const res = await fetch(`${API_BASE_URL}/v1/signals/ingest`, {
     method: "POST",
     headers,
     body: JSON.stringify(signalData),
@@ -553,7 +557,7 @@ export async function ingestSignal(signalData) {
 
 export async function fetchCommitteeMembers(dealId = "d0000000-0000-0000-0000-000000000001") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/committee`, { headers });
+    const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/committee`, { headers });
     if (!res.ok) throw new Error("Failed to fetch committee members");
     return await res.json();
   } catch (err) {
@@ -564,7 +568,7 @@ export async function fetchCommitteeMembers(dealId = "d0000000-0000-0000-0000-00
 
 export async function addCommitteeMember(dealId, memberData) {
   try {
-    const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/committee`, {
+    const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/committee`, {
       method: "POST",
       headers,
       body: JSON.stringify(memberData),
@@ -579,7 +583,7 @@ export async function addCommitteeMember(dealId, memberData) {
 
 export async function triggerCommitteeAutoFind(dealId, roleTag, companyName = "", domain = "") {
   try {
-    const res = await fetch(`${BASE_URL}/v1/deals/${dealId}/committee/auto-find`, {
+    const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/committee/auto-find`, {
       method: "POST",
       headers,
       body: JSON.stringify({ role_tag: roleTag, company_name: companyName, domain }),
@@ -592,13 +596,61 @@ export async function triggerCommitteeAutoFind(dealId, roleTag, companyName = ""
   }
 }
 
-export function getCommitteeStreamUrl(dealId, roleTag, companyName, domain) {
+// EventSource can't send an Authorization header, and the stream route requires one, so the
+// server-sent events are read with fetch and parsed here instead.
+export async function streamCommitteeDiscovery(dealId, roleTag, companyName, domain, onEvent) {
   const params = new URLSearchParams({
     role_tag: roleTag,
     company_name: companyName || "",
     domain: domain || "",
   });
-  return `${BASE_URL}/v1/deals/${dealId}/committee/stream?${params.toString()}`;
+  const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/committee/stream?${params}`, {
+    headers: { ...authHeaders(), Accept: "text/event-stream" },
+  });
+  if (!res.ok || !res.body) throw new Error(`Committee stream failed (${res.status})`);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      let event = "message";
+      const data = [];
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+      }
+      if (!data.length) continue;
+      let parsed;
+      try {
+        parsed = JSON.parse(data.join("\n"));
+      } catch (_) {
+        continue; // a malformed frame shouldn't kill the rest of the stream
+      }
+      onEvent(event, parsed);
+    }
+  }
 }
 
-
+// A plain <a href> can't attach the Bearer token, so the report is fetched and saved as a blob.
+export async function downloadMedpiccReport(dealId) {
+  const res = await fetch(`${API_BASE_URL}/v1/deals/${dealId}/medpicc/pdf`, { headers: authHeaders() });
+  if (!res.ok) {
+    throw new Error(res.status === 404 ? "No report yet. Run the deal analysis first." : "Report download failed.");
+  }
+  const isPdf = (res.headers.get("content-type") || "").includes("pdf");
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `medpicc_report_${String(dealId).slice(0, 8)}.${isPdf ? "pdf" : "html"}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

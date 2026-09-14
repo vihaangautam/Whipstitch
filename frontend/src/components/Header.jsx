@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { RefreshCw, Database, HelpCircle, Terminal, Home, ArrowRight, User, LogOut, ChevronDown, Shield, CheckCircle } from 'lucide-react';
+import { API_BASE_URL } from '../api';
 
 export default function Header({
   currentView,
@@ -124,7 +125,7 @@ export default function Header({
               </button>
 
               <a
-                href="/docs"
+                href={`${API_BASE_URL}/docs`}
                 target="_blank"
                 rel="noreferrer"
                 className="hidden sm:flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 transition"

@@ -1,0 +1,15 @@
+# Vite fingerprints everything in /assets, so those can be cached forever.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# index.html must always be revalidated, or a deploy won't reach returning visitors.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

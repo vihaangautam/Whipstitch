@@ -46,7 +46,8 @@ import {
   fetchCommitteeMembers,
   triggerCommitteeAutoFind,
   addCommitteeMember,
-  getCommitteeStreamUrl
+  streamCommitteeDiscovery,
+  downloadMedpiccReport
 } from '../api';
 import InfoTooltip from '../components/InfoTooltip';
 
@@ -485,67 +486,40 @@ export default function DealHealth({ currentTenant }) {
     const domain = selectedDeal?.domain || '';
     const roleTag = contact.tag || contact.role;
 
-    let sseDone = false;
+    let completed = false;
+    const onEvent = (event, data) => {
+      setStreamLogs((prev) => [...prev, data]);
+      if (event === 'discovery_complete') {
+        completed = true;
+        setStreamProgress(100);
+        setDiscoveredCandidate(data.candidate);
+        setIsAutoFinding(false);
+      } else {
+        setStreamProgress(data.progress ?? 50);
+      }
+    };
+
     try {
-      const streamUrl = getCommitteeStreamUrl(dealId, roleTag, company, domain);
-      const eventSource = new EventSource(streamUrl);
-
-      eventSource.addEventListener('gap_detected', (e) => {
-        try {
-          const d = JSON.parse(e.data);
-          setStreamProgress(d.progress || 25);
-          setStreamLogs((prev) => [...prev, d]);
-        } catch (_) {}
-      });
-
-      eventSource.addEventListener('searching_registry', (e) => {
-        try {
-          const d = JSON.parse(e.data);
-          setStreamProgress(d.progress || 60);
-          setStreamLogs((prev) => [...prev, d]);
-        } catch (_) {}
-      });
-
-      eventSource.addEventListener('waterfall_verification', (e) => {
-        try {
-          const d = JSON.parse(e.data);
-          setStreamProgress(d.progress || 85);
-          setStreamLogs((prev) => [...prev, d]);
-        } catch (_) {}
-      });
-
-      eventSource.addEventListener('discovery_complete', (e) => {
-        try {
-          const d = JSON.parse(e.data);
-          setStreamProgress(100);
-          setStreamLogs((prev) => [...prev, d]);
-          setDiscoveredCandidate(d.candidate);
-          setIsAutoFinding(false);
-          eventSource.close();
-          sseDone = true;
-        } catch (_) {}
-      });
-
-      eventSource.onerror = async () => {
-        eventSource.close();
-        if (!sseDone) {
-          const candidate = await triggerCommitteeAutoFind(dealId, roleTag, company, domain);
-          setStreamProgress(100);
-          setStreamLogs((prev) => [
-            ...prev,
-            { step: 2, message: `Discovered executive in Apollo directory: ${candidate.name}` },
-            { step: 3, message: `Email deliverability confirmed: ${candidate.email}` },
-            { step: 4, message: `Executive profile verified and ready to add.` },
-          ]);
-          setDiscoveredCandidate(candidate);
-          setIsAutoFinding(false);
-        }
-      };
+      await streamCommitteeDiscovery(dealId, roleTag, company, domain, onEvent);
+      if (!completed) throw new Error('stream closed before discovery_complete');
     } catch (err) {
+      // Same discovery as a single request, just without live progress.
+      console.warn('Committee stream unavailable, running discovery as one request', err);
       const candidate = await triggerCommitteeAutoFind(dealId, roleTag, company, domain);
       setStreamProgress(100);
+      setStreamLogs((prev) => [...prev, { step: 4, message: 'Live progress unavailable; ran discovery as a single request.' }]);
       setDiscoveredCandidate(candidate);
       setIsAutoFinding(false);
+    }
+  };
+
+  const [reportError, setReportError] = useState(null);
+  const handleDownloadReport = async () => {
+    setReportError(null);
+    try {
+      await downloadMedpiccReport(selectedDealId);
+    } catch (err) {
+      setReportError(err.message);
     }
   };
 
@@ -722,16 +696,17 @@ export default function DealHealth({ currentTenant }) {
           </div>
 
           <div className="flex items-center">
-            <a
-              href={`/v1/deals/${selectedDealId}/medpicc/pdf`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={handleDownloadReport}
+              disabled={!selectedDealId}
               className="btn-secondary px-3.5 py-2 text-xs"
               title="Download executive PDF report"
             >
               <Download className="w-3.5 h-3.5 text-slate-600" />
               <span>Download PDF</span>
-            </a>
+            </button>
+            {reportError && <span className="ml-2 text-[11px] text-rose-600">{reportError}</span>}
             <InfoTooltip
               title="Executive Deal Summary PDF"
               content="Download a clean, 1-page PDF deal health summary to share with your manager or review in pipeline meetings."

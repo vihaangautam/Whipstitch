@@ -13,6 +13,7 @@ import {
   Rocket,
 } from 'lucide-react';
 import LegalDoc from './LegalDoc';
+import { API_BASE_URL } from '../api';
 
 /* ── Brand mark ─────────────────────────────────────────────── */
 function Mark({ className = 'w-8 h-8' }) {
@@ -841,7 +842,7 @@ export default function LandingPage({ onPrimary, onSignIn }) {
                 <li><a href="#infra" className="hover:text-slate-900 transition-colors">Gemini + Groq router</a></li>
                 <li><a href="#infra" className="hover:text-slate-900 transition-colors">Redis idempotency lock</a></li>
                 <li><a href="#infra" className="hover:text-slate-900 transition-colors">AES-256 key vault</a></li>
-                <li><a href="/docs" target="_blank" rel="noreferrer" className="hover:text-slate-900 transition-colors">API docs</a></li>
+                <li><a href={`${API_BASE_URL}/docs`} target="_blank" rel="noreferrer" className="hover:text-slate-900 transition-colors">API docs</a></li>
               </ul>
             </div>
 

@@ -1,9 +1,12 @@
 """Buying Committee Auto-Expansion and Executive Discovery Service."""
-import logging
 from typing import Any, Dict, List, Optional
 import uuid
 
-logger = logging.getLogger("whipstitch.committee")
+from app.core.logging import get_logger
+
+# structlog, not logging.getLogger: the calls below pass structured kwargs, which the stdlib
+# logger rejects with a TypeError the moment INFO is enabled — i.e. in production, not in tests.
+logger = get_logger(__name__)
 
 ROLE_SEARCH_TEMPLATES = {
     "Budget Owner": ["Chief Financial Officer", "CFO", "VP Finance", "Head of Finance"],
