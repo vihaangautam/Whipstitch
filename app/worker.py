@@ -33,6 +33,7 @@ from app.activities.qualification_activity import qualify_lead_llm_activity
 from app.activities.sla_activity import trigger_sla_escalation_activity
 from app.core.config import settings
 from app.core.logging import get_logger, setup_logging
+from app.db.session import using_sqlite_fallback
 from app.workflows.battlecard_workflow import BattlecardWorkflow
 from app.workflows.deal_diagnostic_workflow import DealDiagnosticWorkflow
 from app.workflows.inbound_lead import WhipstitchLeadWorkflow
@@ -40,6 +41,21 @@ from app.workflows.meeting_prep_workflow import MeetingPrepWorkflow
 from app.workflows.outbound_workflow import OutboundProspectingWorkflow
 
 logger = get_logger(__name__)
+
+
+async def require_shared_database() -> None:
+    """Exit instead of running on the SQLite fallback.
+
+    The worker runs in its own process, so a fallback SQLite file would be private to it: every
+    workflow result would be written where no API instance can read it. Better to crash-loop
+    visibly until Postgres is reachable than to lose work silently.
+    """
+    if await using_sqlite_fallback():
+        logger.error(
+            "worker_refusing_sqlite_fallback",
+            detail="Postgres unreachable; results written now would be invisible to the API. Check DATABASE_URL.",
+        )
+        raise SystemExit(1)
 
 
 async def run_worker():
@@ -50,6 +66,7 @@ async def run_worker():
         namespace=settings.TEMPORAL_NAMESPACE,
         task_queue=settings.TEMPORAL_TASK_QUEUE,
     )
+    await require_shared_database()
 
     client = await Client.connect(
         settings.TEMPORAL_HOST,

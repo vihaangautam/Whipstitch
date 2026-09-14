@@ -1,0 +1,39 @@
+# API + Temporal worker image, without the frontend (Cloudflare Pages serves that).
+# Build it on the ARM VM itself: every base image and wheel used here ships for arm64.
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# build-essential covers any dependency without a prebuilt wheel for the VM's architecture;
+# curl is for the container healthcheck.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY alembic.ini .
+COPY app ./app
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+
+# Run as an unprivileged user that owns /app itself (not just artifacts/): generated reports
+# go to artifacts/, and if Postgres is unreachable the app degrades to a SQLite file written
+# next to the code. Without write access there, that fallback crashes instead of degrading.
+RUN useradd --create-home --uid 10001 whipstitch \
+    && mkdir -p /app/artifacts/reports \
+    && chown whipstitch:whipstitch /app \
+    && chown -R whipstitch:whipstitch /app/artifacts \
+    && chmod +x /docker-entrypoint.sh
+USER whipstitch
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/ping || exit 1
+
+CMD ["/docker-entrypoint.sh"]

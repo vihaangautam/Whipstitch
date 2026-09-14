@@ -1,0 +1,131 @@
+# Production stack for a single VM (Oracle Cloud ARM): API, Temporal worker, Temporal server,
+# Temporal's own Postgres, and Caddy for HTTPS.
+#
+# Only Caddy publishes ports. Docker writes its own iptables rules for published ports, which
+# bypass ufw on the host, so "the firewall blocks 5432" is not protection: an internal service
+# is private only if it isn't published at all. The Temporal UI binds to 127.0.0.1 and is
+# reached over an SSH tunnel (see DEPLOYMENT.md).
+#
+# App data (Postgres, Redis) stays on Supabase/Upstash via .env, so losing this VM can't lose
+# customer data. temporal-postgres holds workflow history only.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: whipstitch-backend:latest
+    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      TEMPORAL_HOST: temporal:7233
+      PORT: "8000"
+    expose:
+      - "8000"
+    volumes:
+      - reports:/app/artifacts
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  worker:
+    image: whipstitch-backend:latest
+    command: ["python", "-m", "app.worker"]
+    # The image's HEALTHCHECK curls the API port, which the worker doesn't serve, so it would
+    # report unhealthy forever. A worker that crashes exits the container, and the restart
+    # policy below brings it back; a hung-but-alive worker would not be caught.
+    healthcheck:
+      disable: true
+    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      TEMPORAL_HOST: temporal:7233
+    volumes:
+      - reports:/app/artifacts
+    depends_on:
+      api:
+        condition: service_started
+      temporal:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  temporal:
+    image: temporalio/auto-setup:1.25.2
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: temporal-postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?set TEMPORAL_DB_PASSWORD in the compose .env}
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "tctl --address temporal:7233 cluster health | grep -q SERVING"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  temporal-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${TEMPORAL_DB_PASSWORD:?set TEMPORAL_DB_PASSWORD in the compose .env}
+    volumes:
+      - temporal_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  temporal-ui:
+    image: temporalio/ui:2.31.2
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - temporal
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2.8-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in the compose .env}
+      # Required: an empty value leaves Caddy's `email` directive without an argument, which
+      # fails config parsing and keeps Caddy (and so the whole API) from starting.
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in the compose .env (certificate expiry notices)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  temporal_db:
+  caddy_data:
+  caddy_config:
+  reports:

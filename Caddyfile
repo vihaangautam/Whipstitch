@@ -1,0 +1,34 @@
+# API_DOMAIN is a bare hostname in production (api.example.com), which makes Caddy obtain and
+# renew a Let's Encrypt certificate automatically. For a local test, set it to
+# http://localhost to serve plain HTTP with no certificate.
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	# Prometheus metrics are for an internal scraper, not the internet.
+	@metrics path /metrics
+	respond @metrics 404
+
+	# Compression buffers output, which would hold server-sent events until the stream ends,
+	# so the committee stream is excluded.
+	@compressible not path */committee/stream
+	encode @compressible zstd gzip
+
+	reverse_proxy api:8000 {
+		# Flush every write immediately so live progress events reach the browser as they happen.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

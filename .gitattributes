@@ -1,4 +1,7 @@
-*.sh text eol=lf
-docker-entrypoint.sh text eol=lf
-Dockerfile text eol=lf
-*.py text eol=lf
+# Shell scripts and container config run on Linux: a CRLF checkout breaks them with
+# "bad interpreter" / "$'\r': command not found", no matter what OS commits them.
+*.sh        text eol=lf
+Caddyfile   text eol=lf
+Dockerfile* text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf

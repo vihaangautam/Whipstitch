@@ -345,6 +345,16 @@ async def _get_active_session() -> AsyncSession:
     return _session_maker()
 
 
+async def using_sqlite_fallback() -> bool:
+    """True when Postgres was unreachable and this process is running on its private SQLite file.
+
+    Probes the connection on first call, the same way the first real query would.
+    """
+    session = await _get_active_session()
+    await session.close()
+    return _use_sqlite
+
+
 @asynccontextmanager
 async def _session_scope():
     session = await _get_active_session()
