@@ -263,15 +263,24 @@ class SerperService:
         return out
 
     async def find_decision_maker(
-        self, company_name: str, domain: str, roles: List[str]
+        self, company_name: str, domain: str, roles: List[str], strict: bool = False
     ) -> Dict[str, Optional[str]]:
-        """Resolves a named executive + LinkedIn URL (no verified email) via Serper."""
+        """Resolves a named executive + LinkedIn URL (no verified email) via Serper.
+
+        strict: only accept a result whose text names both the company and one of the roles."""
         role = (roles or ["Head of Marketing"])[0]
         results = await self._organic(f"{company_name} {role} linkedin profile", num=8)
         for item in results:
             link = item.get("link", "")
             if "linkedin.com/in/" not in link.lower():
                 continue
+            if strict:
+                blob = f"{item.get('title', '')} {item.get('snippet', '')}"
+                if not all(
+                    re.search(rf"\b(?:{'|'.join(map(re.escape, terms))})\b", blob, re.I)
+                    for terms in ([company_name.strip()], roles)
+                ):
+                    continue
             title = item.get("title", "").replace(" | LinkedIn", "").replace(" - LinkedIn", "")
             parts = [p.strip() for p in title.split(" - ")]
             name = _clean_person_name(parts[0].split(" | ")[0])

@@ -533,7 +533,7 @@ export default function DealHealth({ currentTenant }) {
       tag: autoFindRole.tag,
       status: 'Engaged',
       email: discoveredCandidate.email,
-      linkedin_url: discoveredCandidate.linkedin,
+      linkedin_url: discoveredCandidate.linkedin_url,
     };
 
     try {
@@ -1752,7 +1752,7 @@ export default function DealHealth({ currentTenant }) {
                     Auto-Discovering {autoFindRole?.tag || 'Budget Owner'}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Live Waterfall & Registry Scan for {selectedDeal?.company_name || 'this account'}
+                    Live search for {selectedDeal?.company_name || 'this account'}
                   </p>
                 </div>
               </div>
@@ -1791,15 +1791,12 @@ export default function DealHealth({ currentTenant }) {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span className="text-xs font-bold text-emerald-900">Candidate Discovered & Verified</span>
+                    <span className="text-xs font-bold text-emerald-900">Found on LinkedIn (unverified)</span>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-emerald-800 border border-emerald-300">
-                    96% Match
-                  </span>
                 </div>
                 <div className="text-xs text-slate-900 font-semibold">{discoveredCandidate.name}</div>
                 <div className="text-[11px] text-slate-600">{discoveredCandidate.title}</div>
-                <div className="text-[11px] text-emerald-800 font-mono">{discoveredCandidate.email}</div>
+                <a href={discoveredCandidate.linkedin_url} target="_blank" rel="noreferrer" className="block text-[11px] text-emerald-800 underline">View profile</a>
               </div>
             )}
 

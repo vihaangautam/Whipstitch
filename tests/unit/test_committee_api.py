@@ -8,6 +8,8 @@ import logging
 
 import pytest
 
+from app.services.profiling.serper_service import SerperService
+
 
 @pytest.mark.asyncio
 async def test_get_committee_members_empty(async_client, workspace_factory):
@@ -44,26 +46,38 @@ async def test_add_and_list_committee_member(async_client, workspace_factory):
     assert [m["name"] for m in listed.json()] == ["Priya Raman"]
 
 
+def _fake_search(monkeypatch, *results):
+    async def organic(self, query, num=10):
+        return list(results)
+
+    monkeypatch.setattr(SerperService, "_organic", organic)
+
+
 @pytest.mark.asyncio
-async def test_auto_find_candidate(async_client, workspace_factory):
-    """Discovers an executive for a missing buying committee role."""
+@pytest.mark.parametrize(
+    "snippet,found",
+    [("CFO at Apex Logistics.", True), ("CFO at Another Firm.", False), ("Intern at Apex Logistics.", False)],
+)
+async def test_auto_find_returns_only_what_search_supports(
+    async_client, workspace_factory, monkeypatch, snippet, found
+):
+    _fake_search(monkeypatch, {
+        "title": "Priya Shah - LinkedIn", "snippet": snippet,
+        "link": "https://linkedin.com/in/priya-shah",
+    })
     ws = await workspace_factory("owner", with_deal=True)
 
     response = await async_client.post(
         f"/v1/deals/{ws.deal_ids[0]}/committee/auto-find",
         headers=ws.headers,
-        json={
-            "role_tag": "Budget Owner",
-            "company_name": "Apex Logistics Global",
-            "domain": "apexlogistics.com",
-        },
+        json={"role_tag": "Budget Owner", "company_name": "Apex Logistics"},
     )
     assert response.status_code == 200
     candidate = response.json()
-    assert "name" in candidate
-    assert "title" in candidate
-    assert candidate["confidence"] >= 0.8 or candidate["confidence"] >= 80
-    assert "apexlogistics.com" in candidate["email"]
+    if found:
+        assert candidate["name"] == "Priya Shah" and candidate["email"] is None
+    else:
+        assert candidate is None
 
 
 @pytest.mark.asyncio

@@ -171,7 +171,7 @@ async def stream_committee_discovery(
         # Step 2: Search Registry & Serper
         step2_data = {
             "step": 2,
-            "message": f"Searching Apollo & Serper for {role_tag} at {company_name}...",
+            "message": f"Searching Google for {role_tag} at {company_name}...",
             "progress": 55,
         }
         yield f"event: searching_registry\ndata: {json.dumps(step2_data)}\n\n"
@@ -183,26 +183,20 @@ async def stream_committee_discovery(
             domain=domain,
             role_tag=role_tag,
         )
-        cand_name = candidate.get("name", "Executive")
-        cand_title = candidate.get("title", role_tag)
         step3_data = {
             "step": 3,
-            "candidate_name": cand_name,
-            "message": f"Verifying credentials for {cand_name} ({cand_title})...",
+            "message": f"Checking {candidate['name']} ({candidate['title']})..." if candidate else "No matching profile in search results",
             "progress": 85,
         }
         yield f"event: waterfall_verification\ndata: {json.dumps(step3_data)}\n\n"
-        await asyncio.sleep(0.5)
 
-        # Step 4: Complete
         step4_data = {
             "step": 4,
-            "message": "Executive candidate verified & ready for committee",
+            "message": "Candidate found. Confirm their role before reaching out." if candidate else "No candidate found. Add the contact manually.",
             "progress": 100,
             "candidate": candidate,
         }
         yield f"event: discovery_complete\ndata: {json.dumps(step4_data)}\n\n"
-
 
     return StreamingResponse(
         event_generator(),
