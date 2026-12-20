@@ -5,6 +5,8 @@ counters RequestObservabilityMiddleware maintains.
 """
 import pytest
 
+from app.core.config import settings
+
 from app.core.observability import http_requests_total
 
 
@@ -31,7 +33,8 @@ async def test_two_concurrent_requests_get_different_request_ids(async_client):
 @pytest.mark.asyncio
 async def test_metrics_endpoint_exposes_prometheus_text_format(async_client):
     await async_client.get("/ping")
-    response = await async_client.get("/metrics")
+    assert (await async_client.get("/metrics")).status_code == 404
+    response = await async_client.get("/metrics", headers={"X-API-Key": settings.API_KEY})
     assert response.status_code == 200
     assert "http_requests_total" in response.text
     assert "http_request_duration_seconds" in response.text

@@ -1,5 +1,8 @@
+import secrets
+from typing import Optional
+
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
@@ -42,7 +45,9 @@ app.add_middleware(RequestObservabilityMiddleware)
 
 
 @app.get("/metrics", include_in_schema=False)
-async def metrics():
+async def metrics(x_api_key: Optional[str] = Header(None, alias="X-API-Key")):
+    if not x_api_key or not secrets.compare_digest(x_api_key, settings.API_KEY):
+        raise HTTPException(status_code=404)
     return metrics_response()
 
 import os
@@ -58,8 +63,6 @@ frontend_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fronte
 if os.path.exists(os.path.join(dist_path, "assets")):
     app.mount("/assets", StaticFiles(directory=os.path.join(dist_path, "assets")), name="assets")
 
-if os.path.exists(frontend_path):
-    app.mount("/static", StaticFiles(directory=frontend_path), name="static")
 
 
 @app.get("/dashboard", include_in_schema=False)

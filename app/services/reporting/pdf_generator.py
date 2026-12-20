@@ -1,10 +1,16 @@
 """PDF and HTML Executive Report Generator for MEDDPICC Deal Diagnostics."""
+import html
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def e(value: Any) -> str:
+    """HTML-escapes one value. Every field below comes from a transcript, the rep or an LLM."""
+    return html.escape(str(value), quote=True)
 
 
 class PDFReportGenerator:
@@ -48,7 +54,7 @@ class PDFReportGenerator:
                 for q in quotes:
                     quote_text = q.get("quote", "") if isinstance(q, dict) else q.quote
                     person = q.get("person_name", "Customer") if isinstance(q, dict) else (q.person_name or "Customer")
-                    quotes_html += f"<li><em>\"{quote_text}\"</em> — <span class='quote-person'>{person}</span></li>"
+                    quotes_html += f"<li><em>\"{e(quote_text)}\"</em> — <span class='quote-person'>{e(person)}</span></li>"
                 quotes_html += "</ul></div>"
 
             coaching_html = ""
@@ -56,19 +62,19 @@ class PDFReportGenerator:
             if coaching_qs:
                 coaching_html = "<div class='coaching-section'><strong>Discovery Coaching Questions:</strong><ul>"
                 for q in coaching_qs:
-                    coaching_html += f"<li>{q}</li>"
+                    coaching_html += f"<li>{e(q)}</li>"
                 coaching_html += "</ul></div>"
 
             boxes_html += f"""
             <div class="box-card">
                 <div class="box-header">
-                    <span class="box-title">{box_name}</span>
-                    <span class="box-score">{score} / {max_score} ({rating})</span>
+                    <span class="box-title">{e(box_name)}</span>
+                    <span class="box-score">{e(score)} / {e(max_score)} ({e(rating)})</span>
                 </div>
                 <div class="progress-bar-bg">
                     <div class="progress-bar-fill" style="width: {pct}%;"></div>
                 </div>
-                <p class="box-notes">{notes}</p>
+                <p class="box-notes">{e(notes)}</p>
                 {quotes_html}
                 {coaching_html}
             </div>
@@ -78,7 +84,7 @@ class PDFReportGenerator:
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>MEDDPICC Diagnostic — {deal_name}</title>
+    <title>MEDDPICC Diagnostic — {e(deal_name)}</title>
     <style>
         body {{
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -221,30 +227,30 @@ class PDFReportGenerator:
         <div class="header">
             <div>
                 <h1 style="margin: 0 0 6px 0; font-size: 24px;">MEDDPICC Deal Diagnostic</h1>
-                <div style="font-size: 14px; color: #94a3b8;">{deal_name} &bull; {company_name}</div>
+                <div style="font-size: 14px; color: #94a3b8;">{e(deal_name)} &bull; {e(company_name)}</div>
             </div>
             <div style="text-align: right;">
-                <span class="badge" style="background: {category_color}; color: #000;">{deal_category}</span>
-                <div class="score-circle">{overall_score}<span style="font-size: 18px; color: #64748b;">/100</span></div>
+                <span class="badge" style="background: {category_color}; color: #000;">{e(deal_category)}</span>
+                <div class="score-circle">{e(overall_score)}<span style="font-size: 18px; color: #64748b;">/100</span></div>
             </div>
         </div>
 
         <div class="grid-2">
             <div class="stat-card">
                 <div style="font-size: 12px; color: #94a3b8; text-transform: uppercase;">Win Probability If Addressed</div>
-                <div style="font-size: 20px; font-weight: 700; color: #10b981; margin-top: 4px;">{closure_likelihood.get('if_addressed', {}).get('likelihood_range', '65-80%')}</div>
-                <div style="font-size: 12px; color: #cbd5e1; margin-top: 4px;">{closure_likelihood.get('if_addressed', {}).get('rationale', '')}</div>
+                <div style="font-size: 20px; font-weight: 700; color: #10b981; margin-top: 4px;">{e(closure_likelihood.get('if_addressed', {}).get('likelihood_range', '65-80%'))}</div>
+                <div style="font-size: 12px; color: #cbd5e1; margin-top: 4px;">{e(closure_likelihood.get('if_addressed', {}).get('rationale', ''))}</div>
             </div>
             <div class="stat-card">
                 <div style="font-size: 12px; color: #94a3b8; text-transform: uppercase;">Win Probability If Ignored</div>
-                <div style="font-size: 20px; font-weight: 700; color: #ef4444; margin-top: 4px;">{closure_likelihood.get('if_ignored', {}).get('likelihood_range', '15-25%')}</div>
-                <div style="font-size: 12px; color: #cbd5e1; margin-top: 4px;">{closure_likelihood.get('if_ignored', {}).get('rationale', '')}</div>
+                <div style="font-size: 20px; font-weight: 700; color: #ef4444; margin-top: 4px;">{e(closure_likelihood.get('if_ignored', {}).get('likelihood_range', '15-25%'))}</div>
+                <div style="font-size: 12px; color: #cbd5e1; margin-top: 4px;">{e(closure_likelihood.get('if_ignored', {}).get('rationale', ''))}</div>
             </div>
         </div>
 
         <div class="stat-card" style="margin-bottom: 24px; border-left: 4px solid #38bdf8;">
             <div style="font-size: 12px; color: #38bdf8; font-weight: 700; text-transform: uppercase;">Executive Next Best Action</div>
-            <div style="font-size: 15px; font-weight: 600; color: #f8fafc; margin-top: 6px;">{next_best_action}</div>
+            <div style="font-size: 15px; font-weight: 600; color: #f8fafc; margin-top: 6px;">{e(next_best_action)}</div>
         </div>
 
         <h3 style="margin: 24px 0 16px 0; font-size: 18px;">MEDDPICC 8-Box Evaluation</h3>
@@ -252,12 +258,12 @@ class PDFReportGenerator:
 
         <div class="email-box">
             <div style="font-weight: 700; color: #38bdf8; font-size: 14px; text-transform: uppercase;">Auto-Drafted Follow-Up Email</div>
-            <div style="font-size: 13px; font-weight: 600; margin-top: 8px;">Subject: {follow_up_email.get('subject', 'Follow-up on our discussion')}</div>
-            <div class="email-body">{follow_up_email.get('body_content', '')}</div>
+            <div style="font-size: 13px; font-weight: 600; margin-top: 8px;">Subject: {e(follow_up_email.get('subject', 'Follow-up on our discussion'))}</div>
+            <div class="email-body">{e(follow_up_email.get('body_content', ''))}</div>
         </div>
 
         <div class="footer">
-            Generated by Whipstitch Deal Engine &bull; Model: {model_used} &bull; {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+            Generated by Whipstitch Deal Engine &bull; Model: {e(model_used)} &bull; {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
         </div>
     </div>
 </body>

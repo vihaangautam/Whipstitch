@@ -215,7 +215,7 @@ async def trigger_diagnose_workflow(
             logger.warning("temporal_start_workflow_failed_running_direct", error=str(e))
 
     # Direct execution fallback: no worker reachable, or start_workflow itself failed
-    from app.activities.deal_diagnostic_activity import extract_medpicc_scores_activity, update_crm_deal_stage_activity, render_medpicc_pdf_activity
+    from app.activities.deal_diagnostic_activity import extract_medpicc_scores_activity, update_crm_deal_stage_activity
 
     score_res = await extract_medpicc_scores_activity(
         deal_id=str(deal.id),
@@ -230,9 +230,6 @@ async def trigger_diagnose_workflow(
     qual_data = score_res["qualification_model"]
 
     await update_crm_deal_stage_activity(str(deal.id), tenant.tenant_key, deal.company_name, qual_data)
-    pdf_res = await render_medpicc_pdf_activity(
-        str(deal.id), diag_id, deal.deal_name, deal.company_name, qual_data, score_res["model_used"]
-    )
 
     return {
         "workflow_id": "direct-execution",
@@ -241,7 +238,6 @@ async def trigger_diagnose_workflow(
         "diagnostic_id": diag_id,
         "overall_score": qual_data.get("overall_qualification_score_0_100"),
         "deal_category": qual_data.get("deal_category"),
-        "report_path": pdf_res.get("report_path"),
     }
 
 
@@ -362,7 +358,15 @@ async def download_medpicc_pdf(
         boxes=await _boxes(session, diag),
         model_used=diag.model_used,
     )
-    return HTMLResponse(content=html)
+    return HTMLResponse(
+        content=html,
+        headers={
+            # Second line of defence behind the escaping: no script runs on the API origin
+            # even if a field slips through, and the browser saves rather than renders it.
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "Content-Disposition": f'attachment; filename="medpicc_report_{deal_id[:8]}.html"',
+        },
+    )
 
 
 @router.get("/{deal_id}/follow-up")

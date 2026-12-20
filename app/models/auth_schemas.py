@@ -11,7 +11,7 @@ class UserLoginRequest(BaseModel):
 
 class UserRegisterRequest(BaseModel):
     email: str = Field(..., description="User email address")
-    password: str = Field(..., min_length=6, description="User password")
+    password: str = Field(..., min_length=8, description="User password")
     full_name: str = Field(..., min_length=2, description="Full name of the user")
     company_name: Optional[str] = Field(None, description="Company name or organization")
 

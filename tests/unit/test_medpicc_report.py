@@ -46,3 +46,22 @@ async def _check(async_client, workspace_factory, ws, deal_id):
 
     outsider = await workspace_factory("outsider")
     assert (await async_client.get(f"/v1/deals/{deal_id}/medpicc/pdf", headers=outsider.headers)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_report_escapes_transcript_and_llm_text():
+    """Quotes are verbatim transcript text and the rest is LLM or rep input: none of it may
+    become markup in the report."""
+    from app.services.reporting.pdf_generator import pdf_generator
+
+    attack = '<script>alert(1)</script><img src=x onerror=alert(2)>'
+    html = pdf_generator.generate_html_report(
+        deal_name=attack, company_name=attack, overall_score=50, deal_category=attack,
+        next_best_action=attack, follow_up_email={"subject": attack, "body_content": attack},
+        closure_likelihood={"if_addressed": {"rationale": attack}, "if_ignored": {"likelihood_range": attack}},
+        seller_summary={}, model_used=attack,
+        boxes=[{"box": attack, "rating": attack, "notes": attack, "coaching_questions": [attack],
+                "evidence_quotes": [{"quote": attack, "person_name": attack}]}],
+    )
+    assert "<script" not in html and "<img" not in html
+    assert html.count("&lt;script&gt;alert(1)&lt;/script&gt;") == 16  # every field, deal name twice
