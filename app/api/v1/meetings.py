@@ -249,8 +249,8 @@ async def trigger_meeting_prep(meeting_id: str, tenant: Tenant = Depends(resolve
         except Exception as e:
             logger.warning("temporal_start_workflow_failed_running_meeting_prep_inline", error=str(e))
 
-    await get_pre_call_briefing(meeting_id)
-    await get_champion_selling_kit(meeting_id)
+    await get_pre_call_briefing(meeting_id, tenant)
+    await get_champion_selling_kit(meeting_id, tenant)
     return {
         "meeting_id": meeting_id,
         "status": "ready",
