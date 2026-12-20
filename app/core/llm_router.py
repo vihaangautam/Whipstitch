@@ -491,6 +491,10 @@ class MultiLLMRouter:
                     t_uuid = None
 
             async with AsyncSessionLocal() as session:
+                if tenant_id and t_uuid is None:
+                    t_uuid = (
+                        await session.execute(select(Tenant.id).where(Tenant.tenant_key == tenant_id))
+                    ).scalar_one_or_none()
                 log_entry = LLMUsageLog(
                     id=uuid.uuid4(),
                     tenant_id=t_uuid,

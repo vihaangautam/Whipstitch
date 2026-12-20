@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import List
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 
 from app.api.deps import resolve_tenant
 from app.core.apollo_budget import ApolloBudgetGuard
@@ -25,6 +25,18 @@ from app.db.session import AsyncSessionLocal
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/v1/analytics", tags=["Pipeline Analytics"])
+
+
+def _owned(model, tenant_uuid):
+    """Rows of a per-lead table (enrichment, qualification, CRM sync, SLA) whose lead or
+    prospect belongs to this tenant. Those tables have no tenant column of their own."""
+    return or_(
+        model.lead_source_id.in_(select(LeadEvent.id).where(LeadEvent.tenant_id == tenant_uuid)),
+        model.lead_source_id.in_(
+            select(OutboundProspect.id).where(OutboundProspect.tenant_id == tenant_uuid)
+        ),
+    )
+
 
 @router.get("/summary", response_model=dict)
 async def get_analytics_summary(
@@ -63,12 +75,16 @@ async def get_analytics_summary(
             staged_count = 0
 
         # 3. Average lead score from LLM qualifications
-        avg_score_res = await session.execute(select(func.avg(LLMQualification.lead_score)))
+        avg_score_res = await session.execute(
+            select(func.avg(LLMQualification.lead_score)).where(_owned(LLMQualification, tenant_uuid))
+        )
         avg_score = avg_score_res.scalar()
         avg_lead_score = round(float(avg_score)) if avg_score is not None else 0
 
         # 4. SLA Compliance rate calculated from escalations vs total leads
-        sla_res = await session.execute(select(func.count(SLAEscalation.id)))
+        sla_res = await session.execute(
+            select(func.count(SLAEscalation.id)).where(_owned(SLAEscalation, tenant_uuid))
+        )
         sla_breaches = sla_res.scalar() or 0
         if total_inbound > 0:
             sla_compliance = round(max(0.0, 100.0 - ((sla_breaches / total_inbound) * 100.0)), 1)
@@ -78,7 +94,9 @@ async def get_analytics_summary(
         # 5. Active workflows / recent execution count from audit logs within last 24h
         cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
         wf_res = await session.execute(
-            select(func.count(ExecutionAuditLog.id)).where(ExecutionAuditLog.started_at >= cutoff)
+            select(func.count(ExecutionAuditLog.id)).where(
+                ExecutionAuditLog.started_at >= cutoff, ExecutionAuditLog.tenant_key == tenant_id
+            )
         )
         active_workflows = wf_res.scalar() or 0
 
@@ -180,22 +198,29 @@ async def get_pipeline_analytics(
             )
             total_inbound = inbound_q.scalar() or 0
 
-            enriched_q = await session.execute(select(func.count(EnrichmentResult.id)))
+            enriched_q = await session.execute(
+                select(func.count(EnrichmentResult.id)).where(_owned(EnrichmentResult, tenant_uuid))
+            )
             total_enriched = enriched_q.scalar() or 0
 
             qual_q = await session.execute(
-                select(func.count(LLMQualification.id)).where(LLMQualification.lead_score >= 75)
+                select(func.count(LLMQualification.id)).where(
+                    LLMQualification.lead_score >= 75, _owned(LLMQualification, tenant_uuid)
+                )
             )
             total_qualified = qual_q.scalar() or 0
 
             synced_q = await session.execute(
-                select(func.count(CRMSyncRecord.id)).where(CRMSyncRecord.sync_status == "synced")
+                select(func.count(CRMSyncRecord.id)).where(
+                    CRMSyncRecord.sync_status == "synced", _owned(CRMSyncRecord, tenant_uuid)
+                )
             )
             total_synced = synced_q.scalar() or 0
 
         # Provider breakdown
         prov_res = await session.execute(
             select(EnrichmentResult.provider_used, func.count(EnrichmentResult.id))
+            .where(_owned(EnrichmentResult, tenant_uuid))
             .group_by(EnrichmentResult.provider_used)
         )
         provider_counts = {row[0]: row[1] for row in prov_res.all()}
@@ -203,6 +228,7 @@ async def get_pipeline_analytics(
         # Model usage breakdown
         model_res = await session.execute(
             select(LLMQualification.model_used, func.count(LLMQualification.id))
+            .where(_owned(LLMQualification, tenant_uuid))
             .group_by(LLMQualification.model_used)
         )
         model_counts = {row[0]: row[1] for row in model_res.all()}
@@ -249,7 +275,9 @@ async def get_pipeline_analytics(
                 func.sum(LLMUsageLog.total_tokens),
                 func.avg(LLMUsageLog.latency_seconds),
                 func.sum(LLMUsageLog.estimated_cost_usd),
-            ).group_by(LLMUsageLog.feature, LLMUsageLog.provider, LLMUsageLog.model)
+            )
+            .where(LLMUsageLog.tenant_id == tenant_uuid)
+            .group_by(LLMUsageLog.feature, LLMUsageLog.provider, LLMUsageLog.model)
         )
         token_usage = [
             {
@@ -290,7 +318,10 @@ async def get_audit_logs(
     """Returns recent live execution audit logs from the database."""
     async with AsyncSessionLocal() as session:
         logs_res = await session.execute(
-            select(ExecutionAuditLog).order_by(desc(ExecutionAuditLog.started_at)).limit(limit)
+            select(ExecutionAuditLog)
+            .where(ExecutionAuditLog.tenant_key == tenant.tenant_key)
+            .order_by(desc(ExecutionAuditLog.started_at))
+            .limit(limit)
         )
         logs = logs_res.scalars().all()
         return [

@@ -28,7 +28,6 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           password,
           full_name: fullName,
           company_name: companyName,
-          role: 'sales_representative',
         });
         onAuthSuccess(data.user);
       }

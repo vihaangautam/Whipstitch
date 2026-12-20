@@ -1,4 +1,6 @@
 """Authentication API Router for User Login, Registration, and Profile Retrieval."""
+import re
+import secrets
 import uuid
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -67,37 +69,32 @@ async def register(
             detail="An account with this email already exists.",
         )
 
-    # Resolve or auto-create company tenant workspace
+    # Every sign-up gets its own new workspace. Joining an existing one by naming it (company
+    # name or tenant key) handed strangers another company's data. A random suffix keeps two
+    # companies with the same name apart and makes keys unguessable.
+    # ponytail: no invites yet; add a single-use invite token when teammates need to join.
     company = (payload.company_name or "").strip()
-    if company:
-        import re
-        tenant_key = re.sub(r"[^a-zA-Z0-9_]", "_", company.lower().strip())
-        tenant_key = re.sub(r"_+", "_", tenant_key).strip("_")
-    else:
-        tenant_key = payload.tenant_id or "trifid_media"
-
-    tenant_res = await session.execute(select(Tenant).where(Tenant.tenant_key == tenant_key))
-    tenant = tenant_res.scalar_one_or_none()
-    if not tenant:
-        tenant = Tenant(
-            id=uuid.uuid4(),
-            tenant_key=tenant_key,
-            name=company or tenant_key.replace("_", " ").title(),
-            config={
-                "onboarded": False,
-                "icp_criteria": {
-                    "employee_count_min": 50,
-                    "employee_count_max": 500,
-                    "target_industries": ["B2B SaaS", "Fintech", "Enterprise Software", "E-Commerce"],
-                    "geographies": ["India", "US", "UAE", "UK"],
-                },
-                "competitor_blocklist": [],
-                "sla_window_minutes": 15,
-                "waterfall_order": ["apollo", "serper", "scraper", "gemini"],
+    slug = re.sub(r"[^a-z0-9]+", "_", (company or payload.full_name).lower()).strip("_")[:40]
+    tenant_key = f"{slug or 'workspace'}_{secrets.token_hex(4)}"
+    tenant = Tenant(
+        id=uuid.uuid4(),
+        tenant_key=tenant_key,
+        name=company or f"{payload.full_name.strip()}'s workspace",
+        config={
+            "onboarded": False,
+            "icp_criteria": {
+                "employee_count_min": 50,
+                "employee_count_max": 500,
+                "target_industries": ["B2B SaaS", "Fintech", "Enterprise Software", "E-Commerce"],
+                "geographies": ["India", "US", "UAE", "UK"],
             },
-        )
-        session.add(tenant)
-        await session.flush()
+            "competitor_blocklist": [],
+            "sla_window_minutes": 15,
+            "waterfall_order": ["apollo", "serper", "scraper", "gemini"],
+        },
+    )
+    session.add(tenant)
+    await session.flush()
 
     tenant_id = tenant.id
 

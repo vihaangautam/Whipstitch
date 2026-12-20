@@ -14,8 +14,6 @@ class UserRegisterRequest(BaseModel):
     password: str = Field(..., min_length=6, description="User password")
     full_name: str = Field(..., min_length=2, description="Full name of the user")
     company_name: Optional[str] = Field(None, description="Company name or organization")
-    tenant_id: Optional[str] = Field(None, description="Tenant key to bind this user to")
-    role: str = Field("sales_representative", description="User role (defaults to sales_representative)")
 
 
 class UserResponse(BaseModel):

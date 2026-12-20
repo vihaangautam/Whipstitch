@@ -83,6 +83,7 @@ class ExecutionAuditLog(Base):
     workflow_id = Column(String(255), nullable=False, index=True)
     workflow_type = Column(String(128), nullable=False)
     activity_name = Column(String(128), nullable=False)
+    tenant_key = Column(String(64), nullable=True, index=True)
     status = Column(String(32), nullable=False)  # started, succeeded, failed, compensated
     started_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)

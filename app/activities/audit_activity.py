@@ -18,6 +18,7 @@ async def log_execution_step_activity(
     status: str,
     correlation_id: str,
     error_message: str | None = None,
+    tenant_key: str | None = None,
 ) -> str:
     """Logs an execution step to structlog and Postgres execution_audit_log table."""
     bind_correlation_id(correlation_id)
@@ -37,6 +38,7 @@ async def log_execution_step_activity(
         workflow_id=workflow_id,
         workflow_type=workflow_type,
         activity_name=activity_name,
+        tenant_key=tenant_key,
         status=status,
         started_at=now,
         completed_at=now if status in ["succeeded", "failed"] else None,

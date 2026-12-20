@@ -8,9 +8,13 @@ Regression coverage for the pattern found on 2026-09-12: routes accepted a calle
 `tenant_id` (or looked objects up by bare UUID), so anyone holding any valid credential
 could name someone else's workspace.
 """
+import uuid
+
 import pytest
 
 from app.core.config import settings
+from app.db.models import ExecutionAuditLog, LLMQualification, LLMUsageLog
+from app.db.session import AsyncSessionLocal
 
 
 @pytest.mark.asyncio
@@ -190,3 +194,71 @@ async def test_shared_api_key_cannot_reach_a_named_workspace(async_client, works
     listed = await async_client.get("/v1/deals", headers=headers)
     assert listed.status_code == 200
     assert str(victim.deal_ids[0]) not in {d["id"] for d in listed.json()}
+
+
+@pytest.mark.asyncio
+async def test_signing_up_with_a_workspaces_name_does_not_join_it(async_client, workspace_factory):
+    """Registration used to look the workspace up by company name (or a body tenant_id) and
+    add the new user to it, so naming a company was enough to read its pipeline."""
+    victim = await workspace_factory("victim", with_deal=True)
+
+    for body in (
+        {"company_name": "Test Workspace victim"},
+        {"tenant_id": victim.tenant_key},
+        {"company_name": victim.tenant_key},
+        {},
+    ):
+        reg = await async_client.post(
+            "/v1/auth/register",
+            json={
+                "email": f"eve_{uuid.uuid4().hex[:8]}@evil.test",
+                "password": "hunter22hunter22",
+                "full_name": "Eve Evil",
+                **body,
+            },
+        )
+        assert reg.status_code == 201
+        assert reg.json()["user"]["tenant_id"] not in (victim.tenant_key, settings.TENANT_DEFAULT_ID)
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+        deals = await async_client.get("/v1/deals", headers=headers)
+        assert str(victim.deal_ids[0]) not in {d["id"] for d in deals.json()}
+
+
+@pytest.mark.asyncio
+async def test_analytics_only_counts_own_workspace(async_client, workspace_factory):
+    victim = await workspace_factory("victim", with_lead=True)
+    attacker = await workspace_factory("attacker")
+    rows = [
+        LLMUsageLog(tenant_id=victim.tenant_id, feature="victim_feature", provider="gemini", model="m"),
+        ExecutionAuditLog(
+            workflow_id="wf-victim", workflow_type="VictimWorkflow", activity_name="step",
+            status="started", tenant_key=victim.tenant_key,
+        ),
+        LLMQualification(
+            lead_source_id=victim.lead_ids[0], lead_score=90, fit_reasoning="r",
+            observation_hook="h", capability_link="c", low_friction_ask="a",
+        ),
+    ]
+    async with AsyncSessionLocal() as session:
+        session.add_all(rows)
+        await session.commit()
+    try:
+        pipeline = (await async_client.get("/v1/analytics/pipeline", headers=attacker.headers)).json()
+        assert pipeline["token_usage"] == []
+        assert pipeline["funnel"]["qualified_high_fit"] == 0
+        assert pipeline["model_counts"] == {}
+
+        logs = (await async_client.get("/v1/analytics/audit-logs", headers=attacker.headers)).json()
+        assert logs == []
+
+        summary = (await async_client.get("/v1/analytics/summary", headers=attacker.headers)).json()
+        assert summary["avg_lead_score"] == 0
+
+        own = (await async_client.get("/v1/analytics/pipeline", headers=victim.headers)).json()
+        assert [u["feature"] for u in own["token_usage"]] == ["victim_feature"]
+        assert own["funnel"]["qualified_high_fit"] == 1
+    finally:
+        async with AsyncSessionLocal() as session:
+            for row in rows:
+                await session.delete(await session.get(type(row), row.id))
+            await session.commit()
