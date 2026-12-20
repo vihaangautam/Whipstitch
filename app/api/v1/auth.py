@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.core import login_throttle
+from app.core import auth_throttle
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.security import (
@@ -57,9 +57,20 @@ def _user_response(user: User, tenant_key: str, tenant_config: dict) -> UserResp
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: UserRegisterRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ):
     """Registers a new user account with default sales representative role."""
+    client_ip = auth_throttle.client_ip(request)
+    wait = await auth_throttle.signup_retry_after(client_ip)
+    if wait:
+        logger.warning("signup_throttled", retry_after_seconds=wait)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many sign-ups right now. Try again in {max(1, round(wait / 60))} minute(s).",
+            headers={"Retry-After": str(wait)},
+        )
+
     clean_email = payload.email.strip().lower()
 
     # Check for existing user
@@ -112,6 +123,7 @@ async def register(
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    await auth_throttle.record_signup(client_ip)
 
     token_data = {
         "sub": str(user.id),
@@ -139,9 +151,9 @@ async def login(
 ):
     """Authenticates a user and issues a JWT access token."""
     clean_email = payload.email.strip().lower()
-    client_ip = request.client.host if settings.FORWARDED_ALLOW_IPS and request.client else None
+    client_ip = auth_throttle.client_ip(request)
 
-    wait = await login_throttle.retry_after(clean_email, client_ip)
+    wait = await auth_throttle.retry_after(clean_email, client_ip)
     if wait:
         logger.warning("login_throttled", retry_after_seconds=wait)
         raise HTTPException(
@@ -154,7 +166,7 @@ async def login(
     user = res.scalar_one_or_none()
 
     if not user or not verify_password(payload.password, user.hashed_password):
-        await login_throttle.record_failure(clean_email, client_ip)
+        await auth_throttle.record_failure(clean_email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -167,7 +179,7 @@ async def login(
             detail="Account is deactivated.",
         )
 
-    await login_throttle.clear(clean_email)
+    await auth_throttle.clear(clean_email)
     tenant_key, tenant_cfg = await _resolve_tenant(session, user)
 
     token_data = {
