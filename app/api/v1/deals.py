@@ -1,9 +1,8 @@
 """Deals & MEDDPICC Deal Diagnostic API Router."""
-import os
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import HTMLResponse
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +20,7 @@ from app.models.medpicc_schemas import (
     TriggerDiagnoseRequest,
 )
 from app.services.parsing.document_parser import document_parser
+from app.services.reporting.pdf_generator import pdf_generator
 from app.workflows.deal_diagnostic_workflow import DealDiagnosticWorkflow
 
 logger = get_logger(__name__)
@@ -245,25 +245,8 @@ async def trigger_diagnose_workflow(
     }
 
 
-@router.get("/{deal_id}/medpicc", response_model=DealDiagnosticResponse)
-async def get_medpicc_scorecard(
-    deal_id: str,
-    session: AsyncSession = Depends(get_db_session),
-    tenant: Tenant = Depends(resolve_tenant),
-):
-    """Retrieves the latest parsed MEDDPICC scorecard, verbatim evidence quotes, and coaching questions."""
-    deal_uuid = (await _get_owned_deal(session, deal_id, tenant)).id
-    diag_res = await session.execute(
-        select(DealDiagnostic)
-        .where(DealDiagnostic.deal_id == deal_uuid)
-        .order_by(desc(DealDiagnostic.created_at))
-        .limit(1)
-    )
-    diag = diag_res.scalar_one_or_none()
-    if not diag:
-        raise HTTPException(status_code=404, detail="No MEDDPICC diagnostic found for this deal")
-
-    # Fetch 8 box scores with quotes
+async def _boxes(session: AsyncSession, diag: DealDiagnostic) -> list:
+    """The diagnostic's MEDDPICC boxes with their verbatim quotes, as stored."""
     scores_res = await session.execute(
         select(MEDPICCScore).where(MEDPICCScore.diagnostic_id == diag.id)
     )
@@ -297,7 +280,30 @@ async def get_medpicc_scorecard(
             ],
         })
 
-    pdf_url = f"/v1/deals/{deal_id}/medpicc/pdf" if diag.pdf_report_path else None
+    return boxes_list
+
+
+@router.get("/{deal_id}/medpicc", response_model=DealDiagnosticResponse)
+async def get_medpicc_scorecard(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    tenant: Tenant = Depends(resolve_tenant),
+):
+    """Retrieves the latest parsed MEDDPICC scorecard, verbatim evidence quotes, and coaching questions."""
+    deal_uuid = (await _get_owned_deal(session, deal_id, tenant)).id
+    diag_res = await session.execute(
+        select(DealDiagnostic)
+        .where(DealDiagnostic.deal_id == deal_uuid)
+        .order_by(desc(DealDiagnostic.created_at))
+        .limit(1)
+    )
+    diag = diag_res.scalar_one_or_none()
+    if not diag:
+        raise HTTPException(status_code=404, detail="No MEDDPICC diagnostic found for this deal")
+
+    boxes_list = await _boxes(session, diag)
+
+    pdf_url = f"/v1/deals/{deal_id}/medpicc/pdf"
 
     return DealDiagnosticResponse(
         id=str(diag.id),
@@ -326,24 +332,37 @@ async def download_medpicc_pdf(
     session: AsyncSession = Depends(get_db_session),
     tenant: Tenant = Depends(resolve_tenant),
 ):
-    """Downloads the compiled MEDDPICC diagnostic report (PDF or rendered HTML)."""
-    deal_uuid = (await _get_owned_deal(session, deal_id, tenant)).id
+    """The MEDDPICC report, rebuilt from the stored diagnostic on every request.
+
+    It used to be read from a file written at diagnosis time, which a host with a
+    throwaway disk (Render) deletes on every restart and deploy."""
+    deal = await _get_owned_deal(session, deal_id, tenant)
     diag_res = await session.execute(
         select(DealDiagnostic)
-        .where(DealDiagnostic.deal_id == deal_uuid)
+        .where(DealDiagnostic.deal_id == deal.id)
         .order_by(desc(DealDiagnostic.created_at))
         .limit(1)
     )
     diag = diag_res.scalar_one_or_none()
-    if not diag or not diag.pdf_report_path or not os.path.exists(diag.pdf_report_path):
-        raise HTTPException(status_code=404, detail="Report file not found")
+    if not diag:
+        raise HTTPException(status_code=404, detail="No MEDDPICC diagnostic found for this deal")
 
-    if diag.pdf_report_path.endswith(".pdf"):
-        return FileResponse(diag.pdf_report_path, media_type="application/pdf", filename=f"medpicc_diagnostic_{deal_id[:8]}.pdf")
-    else:
-        with open(diag.pdf_report_path, "r", encoding="utf-8") as f:
-            html = f.read()
-        return HTMLResponse(content=html)
+    html = pdf_generator.generate_html_report(
+        deal_name=deal.deal_name,
+        company_name=deal.company_name,
+        overall_score=diag.overall_score,
+        deal_category=diag.deal_category,
+        next_best_action=diag.next_best_action,
+        follow_up_email={
+            "subject": diag.follow_up_email_subject or "",
+            "body_content": diag.follow_up_email_body or "",
+        },
+        closure_likelihood={"if_addressed": diag.closure_if_addressed, "if_ignored": diag.closure_if_ignored},
+        seller_summary=diag.seller_summary or {},
+        boxes=await _boxes(session, diag),
+        model_used=diag.model_used,
+    )
+    return HTMLResponse(content=html)
 
 
 @router.get("/{deal_id}/follow-up")
