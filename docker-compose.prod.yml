@@ -27,6 +27,9 @@ services:
     environment:
       TEMPORAL_HOST: temporal:7233
       PORT: "8000"
+      # Only Caddy can reach this port, and Caddy replaces X-Forwarded-For with the real
+      # client address, so the header is trustworthy here (enables per-IP sign-in limits).
+      FORWARDED_ALLOW_IPS: "*"
     expose:
       - "8000"
     volumes:

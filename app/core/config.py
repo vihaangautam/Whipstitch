@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     # the frontend is hosted on a different domain (e.g. Cloudflare Pages).
     CORS_ORIGINS: str = ""
 
+    # Read by uvicorn too: which proxies may set the client IP via X-Forwarded-For. Set it
+    # only where the proxy overwrites that header (Caddy does; Render passes the client's
+    # through). Sign-in throttling uses the client IP only when this is set.
+    FORWARDED_ALLOW_IPS: str = ""
+
     # Database
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432

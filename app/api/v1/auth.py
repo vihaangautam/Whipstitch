@@ -3,11 +3,12 @@ import re
 import secrets
 import uuid
 from datetime import timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core import login_throttle
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.security import (
@@ -133,15 +134,27 @@ async def register(
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: UserLoginRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ):
     """Authenticates a user and issues a JWT access token."""
     clean_email = payload.email.strip().lower()
+    client_ip = request.client.host if settings.FORWARDED_ALLOW_IPS and request.client else None
+
+    wait = await login_throttle.retry_after(clean_email, client_ip)
+    if wait:
+        logger.warning("login_throttled", retry_after_seconds=wait)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {max(1, round(wait / 60))} minute(s).",
+            headers={"Retry-After": str(wait)},
+        )
 
     res = await session.execute(select(User).where(User.email == clean_email))
     user = res.scalar_one_or_none()
 
     if not user or not verify_password(payload.password, user.hashed_password):
+        await login_throttle.record_failure(clean_email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -154,6 +167,7 @@ async def login(
             detail="Account is deactivated.",
         )
 
+    await login_throttle.clear(clean_email)
     tenant_key, tenant_cfg = await _resolve_tenant(session, user)
 
     token_data = {
